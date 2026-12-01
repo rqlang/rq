@@ -72,7 +72,7 @@ export const importHandler: CompletionHandler = {
         /^\s*import$/.test(linePrefix) || /^\s*import\s+$/.test(linePrefix),
     async provide(ctx) {
         const { linePrefix, documentPrefix, document } = ctx;
-        const hasNonImportContentBefore = /^\s*(let|rq|ep|env|auth)\b/m.test(documentPrefix);
+        const hasNonImportContentBefore = /^\s*(let|protected|rq|ep|env|auth)\b/m.test(documentPrefix);
         const inRqOrEp = /\b(rq|ep)\s+\w+\s*\(/.test(documentPrefix);
         if (inRqOrEp || hasNonImportContentBefore) { return undefined; }
 
@@ -102,7 +102,7 @@ export const dollarPrefixHandler: CompletionHandler = {
 
 export const letAssignmentHandler: CompletionHandler = {
     canHandle: ({ linePrefix }) =>
-        /^\s*let\s+[a-zA-Z_][a-zA-Z0-9_-]*\s*=\s+[a-zA-Z0-9_-]*$/.test(linePrefix),
+        /^\s*(?:protected\s+)?let\s+[a-zA-Z_][a-zA-Z0-9_-]*\s*=\s+[a-zA-Z0-9_-]*$/.test(linePrefix),
     async provide(ctx) {
         const { linePrefix, position, document } = ctx;
         const partial = linePrefix.match(/=\s*([a-zA-Z0-9_-]*)$/)?.[1] ?? '';
@@ -129,7 +129,7 @@ export const letAssignmentHandler: CompletionHandler = {
         if (replaceRange) { builtins.forEach(i => { i.range = replaceRange; }); }
 
         const suggestions: vscode.CompletionItem[] = [jsonItem, headersItem, ...builtins];
-        const definedVarName = linePrefix.match(/^\s*let\s+([a-zA-Z_][a-zA-Z0-9_-]*)\s*=/)?.[1] ?? '';
+        const definedVarName = linePrefix.match(/^\s*(?:protected\s+)?let\s+([a-zA-Z_][a-zA-Z0-9_-]*)\s*=/)?.[1] ?? '';
         const varItems = await listVariablesWithFallback(ctx);
         varItems.forEach(v => {
             const label = typeof v.label === 'string' ? v.label : v.label.label;
@@ -559,7 +559,7 @@ export const functionArgHandler: CompletionHandler = {
     },
     async provide(ctx) {
         const variables = await listVariablesWithFallback(ctx);
-        const declaringVar = ctx.linePrefix.match(/^\s*let\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=/)?.[1];
+        const declaringVar = ctx.linePrefix.match(/^\s*(?:protected\s+)?let\s+([a-zA-Z_][a-zA-Z0-9_]*)\s*=/)?.[1];
         if (!declaringVar) { return variables; }
         return variables.filter(v => {
             const label = typeof v.label === 'string' ? v.label : v.label.label;
@@ -662,7 +662,7 @@ export const topLevelKeywordHandler: CompletionHandler = {
             ];
         }
 
-        const hasNonImportContent = /^\s*(let|rq|ep|env|auth)\b/m.test(documentPrefix);
+        const hasNonImportContent = /^\s*(let|protected|rq|ep|env|auth)\b/m.test(documentPrefix);
         return [
             kw('auth', 'Auth block keyword', 'auth_0kw'),
             (() => {
@@ -728,6 +728,7 @@ export const topLevelKeywordHandler: CompletionHandler = {
             })(),
             ...(!hasNonImportContent ? [kw('import', 'Import directive keyword', 'import_0kw')] : []),
             kw('let', 'Variable declaration keyword', 'let_0kw'),
+            kw('protected', 'Protected variable declaration keyword', 'protected_0kw'),
             kw('rq', 'HTTP request keyword', 'rq_0kw'),
             (() => {
                 const i = new vscode.CompletionItem('rq …', vscode.CompletionItemKind.Module);

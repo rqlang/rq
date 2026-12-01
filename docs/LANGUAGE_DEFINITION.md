@@ -317,6 +317,8 @@ Variables follow an override model: the same name can be defined in several plac
 
 `execution-time variables` **>** `secrets` **>** `environment` **>** `file let`
 
+A [protected variable](#protected-variables) is the exception: only the `let` that declares it and the `env` blocks can give it a value, and a definition in any layer above `environment` is an error instead of an override.
+
 If a variable name cannot be found in **any** of these sources, the engine will treat it as an error and fail the request rather than silently falling back to an empty value.
 
 Environments and secrets are described in detail in the later sections [Environments](#environments) and [Secrets](#secrets).
@@ -329,6 +331,52 @@ In more detail, rq combines variables from these layers, in **increasing precede
 4. **Execution-time variables**: **Runtime variables** passed to the execution engine (for example, via the CLI or VS Code extension) have the highest precedence and can override all previous sources.
 
 Within each layer, if a variable with the same name is defined multiple times, the **last definition wins**. Interpolation (e.g. `"{{host}}"`) is applied after this merge, using the final value obtained after all overrides.
+
+### Protected variables
+
+`protected let` declares a variable whose value only the `.rq` files themselves decide: the file-level declaration and the `env` blocks. Nothing from outside them can replace it — not a secret (`.env` file or `RQ__` OS variable), not an execution-time variable (CLI `-v`, a value typed into the VS Code extension, the MCP server's `variables`), and not a `let` inside an `ep` or a `[required(...)]` attribute.
+
+```
+protected let base_url = "http://localhost:8080";
+
+env production {
+  base_url: "https://api.example.com",
+}
+
+env staging {}   // keeps "http://localhost:8080"
+
+rq health("{{base_url}}/health");
+```
+
+- The marker goes once, on the top-level declaration. `env` blocks never repeat it: every environment may set the variable, and one that does not keeps the declared value. The protection holds whichever environment is selected.
+- A protected variable is declared once. Another `let` or `protected let` with the same name — in the same file, in an imported one, or inside an `ep` — is an error, and so is `[required(name)]`. `check` reports each one at the name that redefines it.
+- Order does not matter here, unlike the "last definition wins" rule of [Imports](#imports): a `let` written after the `protected let` and one written before it are both errors, even though the merge would let the later one win. The first `protected let` in the merged file, imports counted where their `import` statement is, is the declaration; every other definition of the name is reported.
+- These errors make the whole file invalid, like a syntax error: no request in it runs or is listed, not only the ones that use the variable.
+- At run time, a secret or an execution-time variable with the same name stops the request before anything is sent, in the CLI, the VS Code extension and the MCP server alike. It does so even when the request does not use the variable: the name being present is enough. A `.env` key scoped to one environment (`ENV__LOCAL__BASE_URL`) fails only the runs against that environment, and `check` only sees it when that environment is selected with `-e`.
+- `protected` is only allowed on top-level declarations; inside an `ep` it is a parse error.
+- `protected` is a reserved word, like `let`, `rq`, `ep`, `env`, `auth` and `import`: it cannot name a variable, a request, an endpoint, an auth provider or an `env` key.
+- Protection covers the binding, not what its value refers to: in `protected let url = "{{host}}/api";`, `host` keeps its own rules.
+
+#### Variables that every environment must set
+
+Leave the value out when no default makes sense:
+
+```
+protected let base_url;
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env production {
+  base_url: "https://api.example.com",
+}
+```
+
+The value then comes only from the selected environment:
+
+- `check` reports every environment that does not set the variable, at the environment's name.
+- With no environment selected, or with one that does not set it, using the variable reports `Unresolved variable: 'base_url': it is declared as 'protected let base_url;', so an environment must set it`, and running a request that uses it fails before sending.
 
 ## Functions
 
@@ -739,6 +787,7 @@ As described in [Variables](#variables), environments participate in the variabl
 
 - Values defined inside an `env` block override file-level `let` bindings with the same name.
 - Secrets and execution-time variables can then override those environment values.
+- A [protected variable](#protected-variables) is the exception: environments may set it, secrets and execution-time variables may not. Declared without a value (`protected let base_url;`), every environment must set it.
 
 This makes it natural to define sensible defaults with `let`, then specialize them per environment using `env`, and finally apply sensitive or deployment-specific overrides via secrets and runtime parameters.
 
@@ -809,6 +858,8 @@ As described in [Variables](#variables), secrets sit above environments and file
 `secrets` **>** `environment` **>** `file let`
 
 This lets you keep non-sensitive defaults in `.rq` files or environments, and move actual credentials into `.env` files or OS variables, knowing that the secret value will override the less-sensitive default at runtime.
+
+A secret cannot set a [protected variable](#protected-variables): a request whose secrets include one fails before it is sent, whether or not it uses that variable. Remove the key from the `.env` file or the OS environment instead of scoping it, since no environment accepts it.
 
 ## Endpoints
 

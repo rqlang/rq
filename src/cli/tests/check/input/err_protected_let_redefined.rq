@@ -1,0 +1,4 @@
+protected let host = "http://localhost:8080";
+let host = "http://other";
+
+rq get("{{host}}/get");

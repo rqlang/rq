@@ -107,6 +107,12 @@ impl Parse for ImportParser {
         result
             .let_variable_locations
             .extend(imported_result.let_variable_locations);
+        result
+            .variable_declarations
+            .extend(imported_result.variable_declarations);
+        result
+            .protected_variables
+            .extend(imported_result.protected_variables);
         for (env_name, key_map) in imported_result.env_variable_locations {
             result
                 .env_variable_locations

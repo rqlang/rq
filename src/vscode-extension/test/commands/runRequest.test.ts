@@ -964,16 +964,19 @@ describe('runRequest Commands', () => {
             fs.mkdirSync(path.join(workspace, 'real'));
             fs.writeFileSync(path.join(workspace, 'real', 'orders.html'), '<p></p>');
             fs.symlinkSync(path.join(workspace, 'real'), path.join(workspace, 'views'));
-            requestRunner.registerCommands(provider);
-            respondWithView(path.join(workspace, 'views', 'orders.html'));
-            await requestRunner.runRequest(makeItem('a'), provider);
-            resolveViewTo({ path: path.join(workspace, 'views', 'orders.html') });
+            try {
+                requestRunner.registerCommands(provider);
+                respondWithView(path.join(workspace, 'views', 'orders.html'));
+                await requestRunner.runRequest(makeItem('a'), provider);
+                resolveViewTo({ path: path.join(workspace, 'views', 'orders.html') });
 
-            saveHandler()({ uri: { fsPath: path.join(workspace, 'real', 'orders.html') } });
-            await settle();
-            fs.rmSync(workspace, { recursive: true, force: true });
+                await saveHandler()({ uri: { fsPath: path.join(workspace, 'real', 'orders.html') } });
+                await settle();
 
-            expect(viewUpdates(panels[0])).toHaveLength(1);
+                expect(viewUpdates(panels[0])).toHaveLength(1);
+            } finally {
+                fs.rmSync(workspace, { recursive: true, force: true });
+            }
         });
 
         test('open view shows the template at the line of its error', async () => {

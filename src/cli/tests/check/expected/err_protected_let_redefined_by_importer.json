@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 3,
+      "column": 5,
+      "message": "Variable 'base_url' is protected and cannot be redefined"
+    }
+  ]
+}

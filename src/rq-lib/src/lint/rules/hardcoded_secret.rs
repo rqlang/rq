@@ -69,31 +69,63 @@ impl LintRule for Rule {
     fn check(&self, ctx: &LintContext, out: &mut Vec<LintDiagnostic>) {
         for secret in hardcoded_secrets(ctx.source) {
             let (line, column) = line_col(ctx.source, secret.offset);
-            let field = &secret.field;
-            let variable = &secret.variable;
-            let key = variable.to_ascii_uppercase();
+            let (message, suggested_fix) = if ctx.rq_file.is_protected(&secret.variable) {
+                protected_advice(&secret)
+            } else {
+                secret_advice(&secret)
+            };
             out.push(LintDiagnostic {
                 severity: "error",
                 rule: "hardcoded_secret",
-                message: format!(
-                    "`{field}` is set to a literal credential. `.rq` files are committed to \
-                     version control, so the secret leaks with the repository. Put the value in a \
-                     `.env` file next to this one as `{key}=<value>` — or \
-                     `ENV__<ENVIRONMENT>__{key}=<value>` to scope it to one environment — and \
-                     reference it here as `\"{{{{{variable}}}}}\"`. Secrets outrank environments \
-                     and file-level `let` bindings in rq's precedence chain, so the reference \
-                     resolves at run time with no other change."
-                ),
+                message,
                 line,
                 column,
                 file: Some(ctx.display_path.to_string()),
-                suggested_fix: Some(format!(
-                    "Add `{key}=<value>` to `.env` (git-ignored) and replace the literal with \
-                     `\"{{{{{variable}}}}}\"`."
-                )),
+                suggested_fix: Some(suggested_fix),
             });
         }
     }
+}
+
+fn secret_advice(secret: &HardcodedSecret) -> (String, String) {
+    let field = &secret.field;
+    let variable = &secret.variable;
+    let key = variable.to_ascii_uppercase();
+    (
+        format!(
+            "`{field}` is set to a literal credential. `.rq` files are committed to \
+             version control, so the secret leaks with the repository. Put the value in a \
+             `.env` file next to this one as `{key}=<value>` — or \
+             `ENV__<ENVIRONMENT>__{key}=<value>` to scope it to one environment — and \
+             reference it here as `\"{{{{{variable}}}}}\"`. Secrets outrank environments \
+             and file-level `let` bindings in rq's precedence chain, so the reference \
+             resolves at run time with no other change."
+        ),
+        format!(
+            "Add `{key}=<value>` to `.env` (git-ignored) and replace the literal with \
+             `\"{{{{{variable}}}}}\"`."
+        ),
+    )
+}
+
+fn protected_advice(secret: &HardcodedSecret) -> (String, String) {
+    let field = &secret.field;
+    let variable = &secret.variable;
+    let key = variable.to_ascii_uppercase();
+    (
+        format!(
+            "`{field}` is set to a literal credential. `.rq` files are committed to \
+             version control, so the secret leaks with the repository. `{variable}` is \
+             declared with `protected let`, so a `.env` secret cannot supply it: a \
+             credential does not belong in a protected variable. Remove `protected` from \
+             its declaration, put the value in a `.env` file next to this one as \
+             `{key}=<value>` and reference it here as `\"{{{{{variable}}}}}\"`."
+        ),
+        format!(
+            "Change `protected let {variable}` to `let {variable}`, add `{key}=<value>` to \
+             `.env` (git-ignored) and replace the literal with `\"{{{{{variable}}}}}\"`."
+        ),
+    )
 }
 
 fn hardcoded_secrets(source: &str) -> Vec<HardcodedSecret> {
@@ -194,6 +226,28 @@ mod tests {
         assert_eq!(target[0].line, 2);
         assert!(target[0].message.contains("TOKEN=<value>"));
         assert!(target[0].message.contains("{{token}}"));
+    }
+
+    #[test]
+    fn tells_to_drop_protected_from_a_protected_credential() {
+        let src = "protected let api_token = \"abc123\";\n";
+        let target = diagnostics_for(src);
+        assert!(
+            target[0].suggested_fix.as_deref().is_some_and(
+                |fix| fix.starts_with("Change `protected let api_token` to `let api_token`")
+            ),
+            "got: {target:?}"
+        );
+    }
+
+    #[test]
+    fn tells_to_drop_protected_when_an_environment_sets_a_protected_credential() {
+        let src = "protected let client_secret;\n\nenv local {\n    client_secret: \"shhh\",\n}\n";
+        let target = diagnostics_for(src);
+        assert!(
+            target[0].message.contains("declared with `protected let`"),
+            "got: {target:?}"
+        );
     }
 
     #[test]

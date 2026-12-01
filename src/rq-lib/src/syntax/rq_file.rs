@@ -1,7 +1,11 @@
 use super::{
+    analysis::{analyze, protection_errors},
     error::SyntaxError,
     fs::Fs,
-    parse_result::{EndpointDefinition, ParseResult, RequestScope, RequestWithVariables},
+    parse_result::{
+        is_protected, EndpointDefinition, ParseResult, ProtectedVariable, RequestScope,
+        RequestWithVariables, VariableDeclaration,
+    },
     token::Token,
     ui_color::UiColor,
     variable_context::Variable,
@@ -24,6 +28,8 @@ pub struct RqFile {
     pub imported_files: Vec<PathBuf>,
     pub let_variable_locations: HashMap<String, (String, usize, usize)>,
     pub env_variable_locations: HashMap<String, HashMap<String, (String, usize, usize)>>,
+    pub variable_declarations: Vec<VariableDeclaration>,
+    pub protected_variables: Vec<ProtectedVariable>,
 }
 
 impl RqFile {
@@ -32,12 +38,30 @@ impl RqFile {
         content: &str,
         fs: &dyn Fs,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        let (rq_file, errors) = Self::from_content_with_protection_errors(path, content, fs)?;
+        match errors.into_iter().next() {
+            Some(error) => Err(Box::new(error)),
+            None => Ok(rq_file),
+        }
+    }
+
+    pub fn from_content_with_protection_errors(
+        path: PathBuf,
+        content: &str,
+        fs: &dyn Fs,
+    ) -> Result<(Self, Vec<SyntaxError>), Box<dyn std::error::Error>> {
         let tokens = crate::syntax::tokenize(content).map_err(|mut e| {
             e.file_path = Some(path.to_string_lossy().to_string());
             e
         })?;
-        let parse_result = crate::syntax::analysis::analyze(&tokens, path.clone(), content, fs)?;
-        Ok(Self::from_parse_result(path, parse_result))
+        let parse_result = analyze(&tokens, path.clone(), content, fs)?;
+        let rq_file = Self::from_parse_result(path, parse_result);
+        let errors = protection_errors(&rq_file);
+        Ok((rq_file, errors))
+    }
+
+    pub fn is_protected(&self, name: &str) -> bool {
+        is_protected(&self.protected_variables, name)
     }
 
     pub fn from_content_lenient(path: PathBuf, content: &str, fs: &dyn Fs) -> Self {
@@ -59,23 +83,7 @@ impl RqFile {
     }
 
     fn empty(path: PathBuf) -> Self {
-        Self::from_parse_result(
-            path,
-            ParseResult {
-                requests: Vec::new(),
-                request_scopes: Vec::new(),
-                environments: HashMap::new(),
-                environment_locations: HashMap::new(),
-                environment_colors: HashMap::new(),
-                confirm_environments: HashSet::new(),
-                auth_providers: HashMap::new(),
-                endpoints: HashMap::new(),
-                file_variables: Vec::new(),
-                imported_files: Vec::new(),
-                let_variable_locations: HashMap::new(),
-                env_variable_locations: HashMap::new(),
-            },
-        )
+        Self::from_parse_result(path, ParseResult::default())
     }
 
     fn from_parse_result(path: PathBuf, parse_result: ParseResult) -> Self {
@@ -93,6 +101,8 @@ impl RqFile {
             imported_files: parse_result.imported_files,
             let_variable_locations: parse_result.let_variable_locations,
             env_variable_locations: parse_result.env_variable_locations,
+            variable_declarations: parse_result.variable_declarations,
+            protected_variables: parse_result.protected_variables,
         }
     }
 }
@@ -101,7 +111,9 @@ impl RqFile {
 mod tests {
     use super::RqFile;
     use crate::native::NativeFs;
-    use crate::syntax::parse_result::{OutputPath, Request, RequestScope, RequiredVariable};
+    use crate::syntax::parse_result::{
+        OutputPath, Request, RequestScope, RequiredVariable, VariableDeclaration,
+    };
     use std::path::PathBuf;
 
     fn parse(source: &str) -> RqFile {
@@ -348,5 +360,71 @@ mod tests {
             &requests_of("let a = \"1\";\n\n[timeout(5)]\n[auth(\"x\")]\nrq get(\"http://x\");\n")
                 [0];
         assert_eq!((target.declaration_line, target.line), (2, 4));
+    }
+
+    fn strict(source: &str) -> RqFile {
+        RqFile::from_content(PathBuf::from("test.rq"), source, &NativeFs).expect("parse")
+    }
+
+    #[test]
+    fn protected_variable_with_value_is_a_file_variable() {
+        let target = strict("protected let host = \"http://x\";\n");
+        assert_eq!(
+            (
+                target.file_variables.len(),
+                target.protected_variables[0].has_value
+            ),
+            (1, true)
+        );
+    }
+
+    #[test]
+    fn protected_variable_without_value_is_not_a_file_variable() {
+        let target = strict("protected let host;\n");
+        assert_eq!(
+            (
+                target.file_variables.len(),
+                target.protected_variables[0].has_value
+            ),
+            (0, false)
+        );
+    }
+
+    #[test]
+    fn protected_variable_points_at_its_name() {
+        let target = strict("\nprotected  let  host;\n");
+        assert_eq!(
+            target.protected_variables[0].declaration,
+            VariableDeclaration {
+                name: "host".to_string(),
+                file: "test.rq".to_string(),
+                line: 1,
+                character: 16,
+            }
+        );
+    }
+
+    #[test]
+    fn endpoint_variables_are_recorded_as_declarations() {
+        let target =
+            strict("let a = \"1\";\nep e(\"http://x\") {\n  let a = \"2\";\n  rq get();\n}\n");
+        let lines: Vec<usize> = target
+            .variable_declarations
+            .iter()
+            .map(|declaration| declaration.line)
+            .collect();
+        assert_eq!(lines, vec![0, 2]);
+    }
+
+    #[test]
+    fn protected_variable_is_rejected_inside_an_endpoint() {
+        let target = RqFile::from_content(
+            PathBuf::from("test.rq"),
+            "ep e(\"http://x\") {\n  protected let a = \"1\";\n}\n",
+            &NativeFs,
+        );
+        assert!(target.is_err_and(|e| e
+            .to_string()
+            .contains("'protected' is only allowed on top-level variables")));
     }
 }

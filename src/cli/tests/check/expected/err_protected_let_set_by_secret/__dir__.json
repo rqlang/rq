@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{regex:.*api\\.rq$}}",
+      "line": 1,
+      "column": 15,
+      "message": "Variable 'base_url' is protected and cannot be set by a secret (.env file or RQ__ environment variable)"
+    }
+  ]
+}

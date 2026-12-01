@@ -268,7 +268,7 @@ export interface Variable {
  */
 export function parseVariables(document: vscode.TextDocument): Variable[] {
     const variables: Variable[] = [];
-    const varPattern = /^(\s*let\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*=\s*(.+)$/;
+    const varPattern = /^(\s*(?:protected\s+)?let\s+)([a-zA-Z_][a-zA-Z0-9_]*)\s*(?:=\s*(.+)|;.*)$/;
 
     for (let i = 0; i < document.lineCount; i++) {
         const lineText = document.lineAt(i).text;
@@ -276,7 +276,7 @@ export function parseVariables(document: vscode.TextDocument): Variable[] {
         if (match) {
             variables.push({
                 name: match[2],
-                value: match[3].trim().replace(/;$/, ''),
+                value: (match[3] ?? '').trim().replace(/;$/, ''),
                 line: i,
                 character: match[1].length
             });

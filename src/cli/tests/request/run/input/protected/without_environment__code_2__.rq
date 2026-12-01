@@ -1,0 +1,7 @@
+protected let base_url;
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+rq without_env("{{base_url}}/api/protected");

@@ -1,0 +1,16 @@
+{
+  "errors": [
+    {
+      "file": "{{regex:.*api\\.rq$}}",
+      "line": "{{*}}",
+      "column": 15,
+      "message": "{{*}}"
+    },
+    {
+      "file": "{{regex:.*api\\.rq$}}",
+      "line": "{{*}}",
+      "column": 15,
+      "message": "{{*}}"
+    }
+  ]
+}

@@ -102,6 +102,22 @@ describe('parseVariables', () => {
         expect(result[0].character).toBe(8);
     });
 
+    test('finds a protected declaration with a value', () => {
+        const target = makeDocument([
+            'protected let base_url = "http://example.com";'
+        ]);
+        const result = parseVariables(target);
+        expect(result.map(v => [v.name, v.value, v.character])).toEqual([['base_url', '"http://example.com"', 14]]);
+    });
+
+    test('finds a protected declaration without a value', () => {
+        const target = makeDocument([
+            'protected let base_url;'
+        ]);
+        const result = parseVariables(target);
+        expect(result.map(v => [v.name, v.value])).toEqual([['base_url', '']]);
+    });
+
     test('keeps a semicolon that is part of the value', () => {
         const target = makeDocument([
             'let separator = "a;b";'

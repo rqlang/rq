@@ -1,0 +1,11 @@
+protected let base_url;
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env staging {
+  token: "abc",
+}
+
+rq get("{{base_url}}/get");

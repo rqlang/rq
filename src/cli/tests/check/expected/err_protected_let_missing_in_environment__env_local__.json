@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 7,
+      "column": 5,
+      "message": "Environment 'staging' must set 'base_url', declared as 'protected let base_url;'"
+    }
+  ]
+}

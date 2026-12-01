@@ -224,6 +224,25 @@ describe('formatRqDocument', () => {
         });
     });
 
+    describe('protected declarations', () => {
+        test('collapses spacing in a protected declaration', () => {
+            expect(fmt('protected   let  base_url  =   "http://x" ;')).toBe('protected let base_url = "http://x";\n');
+        });
+
+        test('keeps a protected declaration without a value', () => {
+            expect(fmt('protected  let base_url ;')).toBe('protected let base_url;\n');
+        });
+
+        test('keeps runs of spaces after a keyword inside a string literal', () => {
+            expect(fmt('rq get("http://h/?q=protected   area&let  x");')).toBe('rq get("http://h/?q=protected   area&let  x");\n');
+        });
+
+        test('is idempotent on protected declarations', () => {
+            const once = fmt('protected let a;\nprotected   let b =  "x";\nlet c = "y";');
+            expect(fmt(once)).toBe(once);
+        });
+    });
+
     describe('semicolon splitting', () => {
         test('splits two statements on the same line', () => {
             expect(fmt('rq get("url"); rq post("url");')).toBe('rq get("url");\nrq post("url");\n');

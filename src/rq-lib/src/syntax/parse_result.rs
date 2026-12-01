@@ -100,6 +100,26 @@ impl Request {
 }
 
 #[derive(Debug, Clone, PartialEq)]
+pub struct VariableDeclaration {
+    pub name: String,
+    pub file: String,
+    pub line: usize,
+    pub character: usize,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct ProtectedVariable {
+    pub declaration: VariableDeclaration,
+    pub has_value: bool,
+}
+
+pub fn is_protected(protected: &[ProtectedVariable], name: &str) -> bool {
+    protected
+        .iter()
+        .any(|variable| variable.declaration.name == name)
+}
+
+#[derive(Debug, Clone, PartialEq)]
 pub struct RequestScope {
     pub source_path: String,
     pub span: Range<usize>,
@@ -122,7 +142,7 @@ pub struct RequestWithVariables {
     pub request_variables: Vec<Variable>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ParseResult {
     pub requests: Vec<RequestWithVariables>,
     pub request_scopes: Vec<RequestScope>,
@@ -139,4 +159,6 @@ pub struct ParseResult {
         String,
         std::collections::HashMap<String, (String, usize, usize)>,
     >,
+    pub variable_declarations: Vec<VariableDeclaration>,
+    pub protected_variables: Vec<ProtectedVariable>,
 }

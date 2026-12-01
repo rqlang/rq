@@ -338,6 +338,25 @@ describe('top-level keyword completion', () => {
         expect(kw).toBeDefined();
     });
 
+    test('suggests protected keyword item with Keyword kind in top-level section', async () => {
+        const doc = makeDocument(['pro']);
+        const position = new vscode.Position(0, 3);
+
+        const items = await provideCompletionItems(doc, position);
+
+        const kw = items.find((i: any) => i.label === 'protected' && i.kind === vscode.CompletionItemKind.Keyword);
+        expect(kw).toBeDefined();
+    });
+
+    test('hides import keyword after a protected declaration', async () => {
+        const doc = makeDocument(['protected let base_url;', 'im']);
+        const position = new vscode.Position(1, 2);
+
+        const items = await provideCompletionItems(doc, position);
+
+        expect(items?.find((i: any) => i.label === 'import')).toBeUndefined();
+    });
+
     test('suggests import keyword item with Keyword kind in top-level section', async () => {
         const doc = makeDocument(['im']);
         const position = new vscode.Position(0, 2);

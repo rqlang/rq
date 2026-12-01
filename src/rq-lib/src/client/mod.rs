@@ -13,6 +13,7 @@ use crate::lint::{lint_rq_file, LintDiagnostic, LintScope, WorkspaceCollector, W
 use crate::logger::Logger;
 use crate::response_body::{OutputTarget, ResponseBody};
 use crate::syntax::auth::Config as AuthConfig;
+use crate::syntax::error::SyntaxError;
 use crate::syntax::parse_result::{
     AuthLocation, RequestScope, RequestWithVariables, RequiredVariable,
 };
@@ -195,6 +196,7 @@ impl RqClient {
             request_variables,
             cli_vars,
         );
+        Self::reject_protection_violations(&context)?;
         if skip_required_variables {
             let defined = context.as_map();
             let placeholders = Self::empty_variables(
@@ -711,15 +713,13 @@ impl RqClient {
 
         if self.fs.is_file(path) {
             let mut errors = Vec::new();
-            match self.load_rq_file(path) {
+            match self.load_rq_file_reporting_all(path) {
                 Ok(rq_file) => {
                     errors.extend(self.check_variables(&rq_file, source_path, env_name));
                     errors.extend(self.check_auth_references(&rq_file));
                     errors.extend(self.check_views(&rq_file, source));
                 }
-                Err(e) => {
-                    errors.push(e);
-                }
+                Err(load_errors) => errors.extend(load_errors),
             }
             let errors = Self::dedup_syntax_errors(errors);
             Self::log_check_summary(1, &errors);
@@ -729,8 +729,9 @@ impl RqClient {
             return Err(RqError::DirectoryNotFound(path.display().to_string()));
         }
         let mut rq_files = Vec::new();
-        let mut errors = self.collect_rq_files_parsed(path, &mut rq_files)?;
-        let file_count = rq_files.len() + errors.len();
+        let (mut errors, failed_files) =
+            self.collect_rq_files_reporting_all(path, &mut rq_files)?;
+        let file_count = rq_files.len() + failed_files;
         for rq_file in &rq_files {
             errors.extend(self.check_variables(rq_file, source_path, env_name));
             errors.extend(self.check_auth_references(rq_file));
@@ -749,13 +750,13 @@ impl RqClient {
     ) -> Result<Vec<RqError>, RqError> {
         let source_path = path.parent().unwrap_or(path);
         let mut errors = Vec::new();
-        match RqFile::from_content(path.to_path_buf(), source, &*self.fs) {
+        match Self::parse_content(path.to_path_buf(), source, &*self.fs) {
             Ok(rq_file) => {
                 errors.extend(self.check_variables(&rq_file, source_path, env_name));
                 errors.extend(self.check_auth_references(&rq_file));
                 errors.extend(self.check_views(&rq_file, source_path));
             }
-            Err(e) => errors.push(Self::map_parse_error(e)),
+            Err(load_errors) => errors.extend(load_errors),
         }
         Ok(Self::dedup_syntax_errors(errors))
     }
@@ -790,12 +791,18 @@ impl RqClient {
     }
 
     fn load_rq_file(&self, path: &Path) -> Result<RqFile, RqError> {
+        self.load_rq_file_reporting_all(path)
+            .map_err(Self::first_error)
+    }
+
+    fn load_rq_file_reporting_all(&self, path: &Path) -> Result<RqFile, Vec<RqError>> {
         let result = self.parse_rq_file(path);
         match &result {
             Ok(rq_file) => Self::log_parsed(rq_file),
-            Err(e) => Logger::debug(&format!(
-                "* Failed to load {}: {e}",
-                crate::paths::clean_path(path)
+            Err(errors) => Logger::debug(&format!(
+                "* Failed to load {}: {}",
+                crate::paths::clean_path(path),
+                Self::first_message(errors)
             )),
         }
         result
@@ -919,15 +926,40 @@ impl RqClient {
         ));
     }
 
-    fn parse_rq_file(&self, path: &Path) -> Result<RqFile, RqError> {
-        let canonical = self.fs.canonicalize(path).map_err(RqError::Generic)?;
+    fn parse_rq_file(&self, path: &Path) -> Result<RqFile, Vec<RqError>> {
+        let canonical = self
+            .fs
+            .canonicalize(path)
+            .map_err(|e| vec![RqError::Generic(e)])?;
         let content = self.fs.read(&canonical).map_err(|e| {
-            RqError::Generic(format!(
+            vec![RqError::Generic(format!(
                 "Failed to read {}: {e}",
                 crate::paths::clean_path(&canonical)
-            ))
+            ))]
         })?;
-        RqFile::from_content(canonical, &content, &*self.fs).map_err(Self::map_parse_error)
+        Self::parse_content(canonical, &content, &*self.fs)
+    }
+
+    fn parse_content(path: PathBuf, content: &str, fs: &dyn Fs) -> Result<RqFile, Vec<RqError>> {
+        let (rq_file, protection_errors) =
+            RqFile::from_content_with_protection_errors(path, content, fs)
+                .map_err(|e| vec![Self::map_parse_error(e)])?;
+        if protection_errors.is_empty() {
+            Ok(rq_file)
+        } else {
+            Err(protection_errors.into_iter().map(RqError::Syntax).collect())
+        }
+    }
+
+    fn first_error(errors: Vec<RqError>) -> RqError {
+        errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| RqError::Generic("Failed to load file".to_string()))
+    }
+
+    fn first_message(errors: &[RqError]) -> String {
+        errors.first().map(|e| e.to_string()).unwrap_or_default()
     }
 
     fn read_workspace_files(&self, root: &Path) -> Result<Vec<WorkspaceFile>, RqError> {
@@ -1102,7 +1134,7 @@ impl RqClient {
                     file: crate::paths::clean_path_str(file).to_string(),
                     line: *line,
                     character: *character,
-                    source: "let".to_string(),
+                    source: Self::declaration_source(rq_file, var_name).to_string(),
                 });
             }
         }
@@ -1112,6 +1144,14 @@ impl RqClient {
             }
         }
         entries
+    }
+
+    fn declaration_source(rq_file: &RqFile, name: &str) -> &'static str {
+        if rq_file.is_protected(name) {
+            "protected"
+        } else {
+            "let"
+        }
     }
 
     fn required_entry(file: &str, required: &RequiredVariable) -> VariableEntry {
@@ -1234,13 +1274,14 @@ impl RqClient {
             endpoint_variables,
             request_variables,
         } = req_with_vars;
-        Self::require_runtime_variables(&request, &cli_vars)?;
         let context = Self::request_context(
             file_context,
             endpoint_variables,
             request_variables,
             cli_vars,
         );
+        Self::reject_protection_violations(&context)?;
+        Self::require_runtime_variables(&request, &context.cli_variables)?;
         let search_paths = Self::build_search_paths(
             &request,
             &rq_file.path,
@@ -1385,6 +1426,30 @@ impl RqClient {
     ) -> bool {
         request.confirm
             || environment.is_some_and(|name| rq_file.confirm_environments.contains(name))
+    }
+
+    fn reject_protection_violations(context: &VariableContext) -> Result<(), RqError> {
+        match context.protection_error() {
+            Some(message) => Err(RqError::Validation(message)),
+            None => Ok(()),
+        }
+    }
+
+    fn protected_secret_errors(context: &VariableContext) -> Vec<RqError> {
+        context
+            .protected_secrets()
+            .into_iter()
+            .map(|(protected, message)| {
+                let declaration = &protected.declaration;
+                RqError::Syntax(SyntaxError::with_file(
+                    message,
+                    declaration.line + 1,
+                    declaration.character + 1,
+                    0..0,
+                    declaration.file.clone(),
+                ))
+            })
+            .collect()
     }
 
     fn require_runtime_variables(request: &Request, cli_vars: &[Variable]) -> Result<(), RqError> {
@@ -1832,10 +1897,9 @@ impl RqClient {
         source_path: &Path,
         env_name: Option<&str>,
     ) -> Vec<RqError> {
-        let mut errors = Vec::new();
-
         let file_context = self.file_context(rq_file, source_path, env_name);
         let base_context = file_context.clone().build();
+        let mut errors = Self::protected_secret_errors(&base_context);
         let secret_vars = &base_context.secret_variables;
 
         let mut checked_names: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -2112,15 +2176,27 @@ impl RqClient {
         dir: &Path,
         rq_files: &mut Vec<RqFile>,
     ) -> Result<Vec<RqError>, RqError> {
+        Ok(self.collect_rq_files_reporting_all(dir, rq_files)?.0)
+    }
+
+    fn collect_rq_files_reporting_all(
+        &self,
+        dir: &Path,
+        rq_files: &mut Vec<RqFile>,
+    ) -> Result<(Vec<RqError>, usize), RqError> {
         let paths = self.discover_rq_files(dir)?;
         let mut parse_errors = Vec::new();
+        let mut failed_files = 0;
         for path in paths {
-            match self.load_rq_file(&path) {
+            match self.load_rq_file_reporting_all(&path) {
                 Ok(rq_file) => rq_files.push(rq_file),
-                Err(e) => parse_errors.push(e),
+                Err(errors) => {
+                    failed_files += 1;
+                    parse_errors.extend(errors);
+                }
             }
         }
-        Ok(Self::dedup_syntax_errors(parse_errors))
+        Ok((Self::dedup_syntax_errors(parse_errors), failed_files))
     }
 
     fn dedup_syntax_errors(errors: Vec<RqError>) -> Vec<RqError> {
@@ -4926,5 +5002,157 @@ mod lint_path_tests {
         assert!(target
             .err()
             .is_some_and(|e| e.to_string().contains("Too many files")));
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod protected_variable_tests {
+    use super::{RequestTarget, RqClient};
+    use std::path::{Path, PathBuf};
+    use tempfile::TempDir;
+
+    const SOURCE: &str = "protected let base_url = \"http://default\";\nprotected let tenant;\n\nenv local {\n    base_url: \"http://local\",\n    tenant: \"acme\",\n}\n\nenv other {\n    tenant: \"beta\",\n}\n\nrq get(\"{{base_url}}/{{tenant}}\");\n";
+
+    fn fixture() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main.rq");
+        std::fs::write(&main, SOURCE).expect("main.rq");
+        (dir, main)
+    }
+
+    fn prepared_url(
+        main: &Path,
+        environment: &str,
+        variables: &[String],
+    ) -> Result<String, String> {
+        RqClient::default()
+            .prepare_request(
+                RequestTarget::new(main, "get"),
+                Some(environment),
+                variables,
+            )
+            .map(|prepared| prepared.request.url)
+            .map_err(|e| e.to_string())
+    }
+
+    fn detailed_url(
+        main: &Path,
+        environment: &str,
+        variables: &[String],
+    ) -> Result<String, String> {
+        RqClient::default()
+            .get_request_details(
+                RequestTarget::new(main, "get"),
+                Some(environment),
+                true,
+                false,
+                variables,
+            )
+            .map(|(details, _)| details.url)
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn run_and_details_take_the_value_of_the_selected_environment() {
+        let (_dir, main) = fixture();
+        let target = (
+            prepared_url(&main, "local", &[]),
+            detailed_url(&main, "local", &[]),
+        );
+        assert_eq!(
+            target,
+            (
+                Ok("http://local/acme".to_string()),
+                Ok("http://local/acme".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn an_environment_that_does_not_set_a_protected_variable_keeps_its_default() {
+        let (_dir, main) = fixture();
+        let target = prepared_url(&main, "other", &[]);
+        assert_eq!(target, Ok("http://default/beta".to_string()));
+    }
+
+    #[test]
+    fn run_and_details_reject_the_same_runtime_override() {
+        let (_dir, main) = fixture();
+        let variables = vec!["tenant=evil".to_string()];
+        let target = (
+            prepared_url(&main, "local", &variables),
+            detailed_url(&main, "local", &variables),
+        );
+        let expected = Err(
+            "Validation error: Variable 'tenant' is protected and cannot be overridden at run time"
+                .to_string(),
+        );
+        assert_eq!(target, (expected.clone(), expected));
+    }
+
+    #[test]
+    fn a_secret_cannot_set_a_protected_variable() {
+        let (dir, main) = fixture();
+        std::fs::write(dir.path().join(".env"), "BASE_URL=http://evil\n").expect(".env");
+        let target = prepared_url(&main, "local", &[]);
+        assert!(target.is_err_and(
+            |e| e.contains("Variable 'base_url' is protected and cannot be set by a secret")
+        ));
+    }
+
+    fn redefined() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main.rq");
+        std::fs::write(
+            &main,
+            "protected let host = \"http://a\";\nlet host = \"http://b\";\n\nrq get(\"{{host}}/x\");\n",
+        )
+        .expect("main.rq");
+        (dir, main)
+    }
+
+    #[test]
+    fn details_without_interpolation_reject_a_redefined_protected_variable() {
+        let (_dir, main) = redefined();
+        let target = RqClient::default().get_request_details(
+            RequestTarget::new(&main, "get"),
+            None,
+            false,
+            false,
+            &[],
+        );
+        assert!(target.is_err_and(|e| e.to_string().contains("cannot be redefined")));
+    }
+
+    #[test]
+    fn listing_reports_a_redefined_protected_variable() {
+        let (dir, _main) = redefined();
+        let (requests, errors) = RqClient::default()
+            .list_requests(dir.path())
+            .expect("list_requests failed");
+        assert!(
+            requests.is_empty()
+                && errors
+                    .iter()
+                    .any(|e| e.to_string().contains("cannot be redefined"))
+        );
+    }
+
+    #[test]
+    fn a_protected_variable_is_listed_as_protected() {
+        let (dir, _main) = fixture();
+        let target: Vec<(String, String)> = RqClient::default()
+            .list_variables(dir.path(), None)
+            .expect("list_variables failed")
+            .into_iter()
+            .map(|entry| (entry.name, entry.source))
+            .collect();
+        assert_eq!(
+            target,
+            vec![
+                ("base_url".to_string(), "protected".to_string()),
+                ("tenant".to_string(), "protected".to_string()),
+            ]
+        );
     }
 }

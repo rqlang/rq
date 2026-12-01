@@ -1,0 +1,2 @@
+protected let base_url
+rq get("http://localhost:8080/get");

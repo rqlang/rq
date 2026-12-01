@@ -4,7 +4,16 @@ pub const KW_EP: &str = "ep";
 pub const KW_ENV: &str = "env";
 pub const KW_AUTH: &str = "auth";
 pub const KW_IMPORT: &str = "import";
-pub const ALL_KEYWORDS: &[&str] = &[KW_LET, KW_RQ, KW_EP, KW_ENV, KW_AUTH, KW_IMPORT];
+pub const KW_PROTECTED: &str = "protected";
+pub const ALL_KEYWORDS: &[&str] = &[
+    KW_LET,
+    KW_RQ,
+    KW_EP,
+    KW_ENV,
+    KW_AUTH,
+    KW_IMPORT,
+    KW_PROTECTED,
+];
 
 pub const PUNC_LBRACE: &str = "{";
 pub const PUNC_RBRACE: &str = "}";

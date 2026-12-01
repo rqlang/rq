@@ -302,7 +302,7 @@ Follow-ups reuse what is there:
 Now get pet 42.
 ```
 
-That is `pets/get` with `pet_id` set to `42`, the value its `[required(pet_id)]` asks for. The assistant can override any variable the request uses for one call, never the request itself: it runs only what is already written in a `.rq` file.
+That is `pets/get` with `pet_id` set to `42`, the value its `[required(pet_id)]` asks for. The assistant can override any variable the request uses for one call, except a [protected one](LANGUAGE_DEFINITION.md#protected-variables), and never the request itself: it runs only what is already written in a `.rq` file.
 
 Writes wait for you:
 

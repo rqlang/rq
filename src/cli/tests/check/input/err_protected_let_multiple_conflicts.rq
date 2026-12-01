@@ -1,0 +1,6 @@
+protected let host = "http://localhost:8080";
+protected let id = "1";
+let host = "http://other";
+
+[required(id)]
+rq get("{{host}}/items/{{id}}");

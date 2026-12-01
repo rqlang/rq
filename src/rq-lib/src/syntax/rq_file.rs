@@ -38,16 +38,26 @@ impl RqFile {
         content: &str,
         fs: &dyn Fs,
     ) -> Result<Self, Box<dyn std::error::Error>> {
+        let (rq_file, errors) = Self::from_content_with_protection_errors(path, content, fs)?;
+        match errors.into_iter().next() {
+            Some(error) => Err(Box::new(error)),
+            None => Ok(rq_file),
+        }
+    }
+
+    pub fn from_content_with_protection_errors(
+        path: PathBuf,
+        content: &str,
+        fs: &dyn Fs,
+    ) -> Result<(Self, Vec<SyntaxError>), Box<dyn std::error::Error>> {
         let tokens = crate::syntax::tokenize(content).map_err(|mut e| {
             e.file_path = Some(path.to_string_lossy().to_string());
             e
         })?;
         let parse_result = analyze(&tokens, path.clone(), content, fs)?;
         let rq_file = Self::from_parse_result(path, parse_result);
-        match protection_errors(&rq_file).into_iter().next() {
-            Some(error) => Err(Box::new(error)),
-            None => Ok(rq_file),
-        }
+        let errors = protection_errors(&rq_file);
+        Ok((rq_file, errors))
     }
 
     pub fn is_protected(&self, name: &str) -> bool {

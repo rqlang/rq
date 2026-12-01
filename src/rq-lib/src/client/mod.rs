@@ -713,15 +713,13 @@ impl RqClient {
 
         if self.fs.is_file(path) {
             let mut errors = Vec::new();
-            match self.load_rq_file(path) {
+            match self.load_rq_file_reporting_all(path) {
                 Ok(rq_file) => {
                     errors.extend(self.check_variables(&rq_file, source_path, env_name));
                     errors.extend(self.check_auth_references(&rq_file));
                     errors.extend(self.check_views(&rq_file, source));
                 }
-                Err(e) => {
-                    errors.push(e);
-                }
+                Err(load_errors) => errors.extend(load_errors),
             }
             let errors = Self::dedup_syntax_errors(errors);
             Self::log_check_summary(1, &errors);
@@ -731,8 +729,9 @@ impl RqClient {
             return Err(RqError::DirectoryNotFound(path.display().to_string()));
         }
         let mut rq_files = Vec::new();
-        let mut errors = self.collect_rq_files_parsed(path, &mut rq_files)?;
-        let file_count = rq_files.len() + errors.len();
+        let (mut errors, failed_files) =
+            self.collect_rq_files_reporting_all(path, &mut rq_files)?;
+        let file_count = rq_files.len() + failed_files;
         for rq_file in &rq_files {
             errors.extend(self.check_variables(rq_file, source_path, env_name));
             errors.extend(self.check_auth_references(rq_file));
@@ -751,13 +750,13 @@ impl RqClient {
     ) -> Result<Vec<RqError>, RqError> {
         let source_path = path.parent().unwrap_or(path);
         let mut errors = Vec::new();
-        match RqFile::from_content(path.to_path_buf(), source, &*self.fs) {
+        match Self::parse_content(path.to_path_buf(), source, &*self.fs) {
             Ok(rq_file) => {
                 errors.extend(self.check_variables(&rq_file, source_path, env_name));
                 errors.extend(self.check_auth_references(&rq_file));
                 errors.extend(self.check_views(&rq_file, source_path));
             }
-            Err(e) => errors.push(Self::map_parse_error(e)),
+            Err(load_errors) => errors.extend(load_errors),
         }
         Ok(Self::dedup_syntax_errors(errors))
     }
@@ -792,12 +791,18 @@ impl RqClient {
     }
 
     fn load_rq_file(&self, path: &Path) -> Result<RqFile, RqError> {
+        self.load_rq_file_reporting_all(path)
+            .map_err(Self::first_error)
+    }
+
+    fn load_rq_file_reporting_all(&self, path: &Path) -> Result<RqFile, Vec<RqError>> {
         let result = self.parse_rq_file(path);
         match &result {
             Ok(rq_file) => Self::log_parsed(rq_file),
-            Err(e) => Logger::debug(&format!(
-                "* Failed to load {}: {e}",
-                crate::paths::clean_path(path)
+            Err(errors) => Logger::debug(&format!(
+                "* Failed to load {}: {}",
+                crate::paths::clean_path(path),
+                Self::first_message(errors)
             )),
         }
         result
@@ -921,15 +926,40 @@ impl RqClient {
         ));
     }
 
-    fn parse_rq_file(&self, path: &Path) -> Result<RqFile, RqError> {
-        let canonical = self.fs.canonicalize(path).map_err(RqError::Generic)?;
+    fn parse_rq_file(&self, path: &Path) -> Result<RqFile, Vec<RqError>> {
+        let canonical = self
+            .fs
+            .canonicalize(path)
+            .map_err(|e| vec![RqError::Generic(e)])?;
         let content = self.fs.read(&canonical).map_err(|e| {
-            RqError::Generic(format!(
+            vec![RqError::Generic(format!(
                 "Failed to read {}: {e}",
                 crate::paths::clean_path(&canonical)
-            ))
+            ))]
         })?;
-        RqFile::from_content(canonical, &content, &*self.fs).map_err(Self::map_parse_error)
+        Self::parse_content(canonical, &content, &*self.fs)
+    }
+
+    fn parse_content(path: PathBuf, content: &str, fs: &dyn Fs) -> Result<RqFile, Vec<RqError>> {
+        let (rq_file, protection_errors) =
+            RqFile::from_content_with_protection_errors(path, content, fs)
+                .map_err(|e| vec![Self::map_parse_error(e)])?;
+        if protection_errors.is_empty() {
+            Ok(rq_file)
+        } else {
+            Err(protection_errors.into_iter().map(RqError::Syntax).collect())
+        }
+    }
+
+    fn first_error(errors: Vec<RqError>) -> RqError {
+        errors
+            .into_iter()
+            .next()
+            .unwrap_or_else(|| RqError::Generic("Failed to load file".to_string()))
+    }
+
+    fn first_message(errors: &[RqError]) -> String {
+        errors.first().map(|e| e.to_string()).unwrap_or_default()
     }
 
     fn read_workspace_files(&self, root: &Path) -> Result<Vec<WorkspaceFile>, RqError> {
@@ -2146,15 +2176,27 @@ impl RqClient {
         dir: &Path,
         rq_files: &mut Vec<RqFile>,
     ) -> Result<Vec<RqError>, RqError> {
+        Ok(self.collect_rq_files_reporting_all(dir, rq_files)?.0)
+    }
+
+    fn collect_rq_files_reporting_all(
+        &self,
+        dir: &Path,
+        rq_files: &mut Vec<RqFile>,
+    ) -> Result<(Vec<RqError>, usize), RqError> {
         let paths = self.discover_rq_files(dir)?;
         let mut parse_errors = Vec::new();
+        let mut failed_files = 0;
         for path in paths {
-            match self.load_rq_file(&path) {
+            match self.load_rq_file_reporting_all(&path) {
                 Ok(rq_file) => rq_files.push(rq_file),
-                Err(e) => parse_errors.push(e),
+                Err(errors) => {
+                    failed_files += 1;
+                    parse_errors.extend(errors);
+                }
             }
         }
-        Ok(Self::dedup_syntax_errors(parse_errors))
+        Ok((Self::dedup_syntax_errors(parse_errors), failed_files))
     }
 
     fn dedup_syntax_errors(errors: Vec<RqError>) -> Vec<RqError> {

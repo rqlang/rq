@@ -19,7 +19,7 @@ impl LintRule for Rule {
             let VariableValue::String(value) = &var.value else {
                 continue;
             };
-            if looks_like_json(value) {
+            if looks_like_json(value) || is_protected(&var.name, ctx) {
                 continue;
             }
             if !looks_like_resource_identifier(&var.name) {
@@ -54,6 +54,13 @@ impl LintRule for Rule {
             });
         }
     }
+}
+
+fn is_protected(name: &str, ctx: &LintContext) -> bool {
+    ctx.rq_file
+        .protected_variables
+        .iter()
+        .any(|protected| protected.declaration.name == name)
 }
 
 fn looks_like_json(value: &str) -> bool {
@@ -124,6 +131,16 @@ mod tests {
                 "let api_version = \"v1\";\nrq list(\"https://x/{{api_version}}/users\");\n"
             ),
             "an api version is a constant, not caller-supplied input"
+        );
+    }
+
+    #[test]
+    fn does_not_flag_a_protected_variable() {
+        assert!(
+            !flags_rule(
+                "protected let user_id = \"1\";\nrq get_user(\"http://x/users/{{user_id}}\");\n"
+            ),
+            "a protected variable cannot be declared with required"
         );
     }
 

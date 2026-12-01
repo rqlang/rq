@@ -195,6 +195,7 @@ impl RqClient {
             request_variables,
             cli_vars,
         );
+        Self::reject_protection_violations(&rq_file, &context)?;
         if skip_required_variables {
             let defined = context.as_map();
             let placeholders = Self::empty_variables(
@@ -1102,7 +1103,7 @@ impl RqClient {
                     file: crate::paths::clean_path_str(file).to_string(),
                     line: *line,
                     character: *character,
-                    source: "let".to_string(),
+                    source: Self::declaration_source(rq_file, var_name).to_string(),
                 });
             }
         }
@@ -1112,6 +1113,18 @@ impl RqClient {
             }
         }
         entries
+    }
+
+    fn declaration_source(rq_file: &RqFile, name: &str) -> &'static str {
+        let protected = rq_file
+            .protected_variables
+            .iter()
+            .any(|protected| protected.declaration.name == name);
+        if protected {
+            "protected"
+        } else {
+            "let"
+        }
     }
 
     fn required_entry(file: &str, required: &RequiredVariable) -> VariableEntry {
@@ -1234,13 +1247,14 @@ impl RqClient {
             endpoint_variables,
             request_variables,
         } = req_with_vars;
-        Self::require_runtime_variables(&request, &cli_vars)?;
         let context = Self::request_context(
             file_context,
             endpoint_variables,
             request_variables,
             cli_vars,
         );
+        Self::reject_protection_violations(rq_file, &context)?;
+        Self::require_runtime_variables(&request, &context.cli_variables)?;
         let search_paths = Self::build_search_paths(
             &request,
             &rq_file.path,
@@ -1385,6 +1399,22 @@ impl RqClient {
     ) -> bool {
         request.confirm
             || environment.is_some_and(|name| rq_file.confirm_environments.contains(name))
+    }
+
+    fn reject_protection_violations(
+        rq_file: &RqFile,
+        context: &VariableContext,
+    ) -> Result<(), RqError> {
+        if let Some(error) = crate::syntax::analysis::protection_errors(rq_file)
+            .into_iter()
+            .next()
+        {
+            return Err(RqError::Syntax(error));
+        }
+        match context.protection_error() {
+            Some(message) => Err(RqError::Validation(message)),
+            None => Ok(()),
+        }
     }
 
     fn require_runtime_variables(request: &Request, cli_vars: &[Variable]) -> Result<(), RqError> {
@@ -1832,10 +1862,14 @@ impl RqClient {
         source_path: &Path,
         env_name: Option<&str>,
     ) -> Vec<RqError> {
-        let mut errors = Vec::new();
+        let mut errors: Vec<RqError> = crate::syntax::analysis::protection_errors(rq_file)
+            .into_iter()
+            .map(RqError::Syntax)
+            .collect();
 
         let file_context = self.file_context(rq_file, source_path, env_name);
         let base_context = file_context.clone().build();
+        errors.extend(base_context.protection_error().map(RqError::Validation));
         let secret_vars = &base_context.secret_variables;
 
         let mut checked_names: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -4926,5 +4960,119 @@ mod lint_path_tests {
         assert!(target
             .err()
             .is_some_and(|e| e.to_string().contains("Too many files")));
+    }
+}
+
+#[cfg(all(test, feature = "native"))]
+mod protected_variable_tests {
+    use super::{RequestTarget, RqClient};
+    use std::path::{Path, PathBuf};
+    use tempfile::TempDir;
+
+    const SOURCE: &str = "protected let base_url = \"http://default\";\nprotected let tenant;\n\nenv local {\n    base_url: \"http://local\",\n    tenant: \"acme\",\n}\n\nenv other {\n    tenant: \"beta\",\n}\n\nrq get(\"{{base_url}}/{{tenant}}\");\n";
+
+    fn fixture() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main.rq");
+        std::fs::write(&main, SOURCE).expect("main.rq");
+        (dir, main)
+    }
+
+    fn prepared_url(
+        main: &Path,
+        environment: &str,
+        variables: &[String],
+    ) -> Result<String, String> {
+        RqClient::default()
+            .prepare_request(
+                RequestTarget::new(main, "get"),
+                Some(environment),
+                variables,
+            )
+            .map(|prepared| prepared.request.url)
+            .map_err(|e| e.to_string())
+    }
+
+    fn detailed_url(
+        main: &Path,
+        environment: &str,
+        variables: &[String],
+    ) -> Result<String, String> {
+        RqClient::default()
+            .get_request_details(
+                RequestTarget::new(main, "get"),
+                Some(environment),
+                true,
+                false,
+                variables,
+            )
+            .map(|(details, _)| details.url)
+            .map_err(|e| e.to_string())
+    }
+
+    #[test]
+    fn run_and_details_take_the_value_of_the_selected_environment() {
+        let (_dir, main) = fixture();
+        let target = (
+            prepared_url(&main, "local", &[]),
+            detailed_url(&main, "local", &[]),
+        );
+        assert_eq!(
+            target,
+            (
+                Ok("http://local/acme".to_string()),
+                Ok("http://local/acme".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn an_environment_that_does_not_set_a_protected_variable_keeps_its_default() {
+        let (_dir, main) = fixture();
+        let target = prepared_url(&main, "other", &[]);
+        assert_eq!(target, Ok("http://default/beta".to_string()));
+    }
+
+    #[test]
+    fn run_and_details_reject_the_same_runtime_override() {
+        let (_dir, main) = fixture();
+        let variables = vec!["tenant=evil".to_string()];
+        let target = (
+            prepared_url(&main, "local", &variables),
+            detailed_url(&main, "local", &variables),
+        );
+        let expected = Err(
+            "Validation error: Variable 'tenant' is protected and cannot be overridden at run time"
+                .to_string(),
+        );
+        assert_eq!(target, (expected.clone(), expected));
+    }
+
+    #[test]
+    fn a_secret_cannot_set_a_protected_variable() {
+        let (dir, main) = fixture();
+        std::fs::write(dir.path().join(".env"), "BASE_URL=http://evil\n").expect(".env");
+        let target = prepared_url(&main, "local", &[]);
+        assert!(target.is_err_and(
+            |e| e.contains("Variable 'base_url' is protected and cannot be set by a secret")
+        ));
+    }
+
+    #[test]
+    fn a_protected_variable_is_listed_as_protected() {
+        let (dir, _main) = fixture();
+        let target: Vec<(String, String)> = RqClient::default()
+            .list_variables(dir.path(), None)
+            .expect("list_variables failed")
+            .into_iter()
+            .map(|entry| (entry.name, entry.source))
+            .collect();
+        assert_eq!(
+            target,
+            vec![
+                ("base_url".to_string(), "protected".to_string()),
+                ("tenant".to_string(), "protected".to_string()),
+            ]
+        );
     }
 }

@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 2,
+      "column": 3,
+      "message": "'protected' is only allowed on top-level variables"
+    }
+  ]
+}

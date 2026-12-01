@@ -1,0 +1,6 @@
+protected let version = "1";
+
+ep items("http://localhost:8080/items?v={{version}}") {
+  let version = "2";
+  rq list();
+}

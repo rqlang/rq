@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 3,
+      "column": 11,
+      "message": "Variable 'id' is protected and cannot be declared with 'required'"
+    }
+  ]
+}

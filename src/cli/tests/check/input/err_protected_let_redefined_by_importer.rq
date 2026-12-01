@@ -1,0 +1,5 @@
+import "protected_let_shared";
+
+let base_url = "http://other";
+
+rq get("{{base_url}}/get");

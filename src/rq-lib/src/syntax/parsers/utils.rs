@@ -1,8 +1,8 @@
 use crate::syntax::{
     error::SyntaxError,
     keywords::{
-        KW_AUTH, KW_ENV, KW_EP, KW_IMPORT, KW_LET, KW_RQ, PUNC_COLON, PUNC_COMMA, PUNC_DOLLAR,
-        PUNC_DOT, PUNC_LBRACKET, PUNC_LPAREN, PUNC_RBRACE, PUNC_RBRACKET, PUNC_RPAREN,
+        KW_AUTH, KW_ENV, KW_EP, KW_IMPORT, KW_LET, KW_PROTECTED, KW_RQ, PUNC_COLON, PUNC_COMMA,
+        PUNC_DOLLAR, PUNC_DOT, PUNC_LBRACKET, PUNC_LPAREN, PUNC_RBRACE, PUNC_RBRACKET, PUNC_RPAREN,
     },
     reader::{expect, make_error, TokenReader},
     token::TokenType,
@@ -357,7 +357,7 @@ pub fn headers_map_entry_error(r: &TokenReader) -> SyntaxError {
 }
 
 pub fn starts_top_level_statement(r: &TokenReader) -> bool {
-    [KW_IMPORT, KW_LET, KW_AUTH]
+    [KW_IMPORT, KW_LET, KW_PROTECTED, KW_AUTH]
         .iter()
         .any(|keyword| r.is_keyword(keyword))
         || [KW_ENV, KW_EP, KW_RQ]

@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 7,
+      "column": 9,
+      "message": "Unresolved variable: 'base_url': it is declared as 'protected let base_url;', so an environment must set it"
+    }
+  ]
+}

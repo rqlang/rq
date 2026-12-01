@@ -15,6 +15,14 @@ fn main() {
         // Fixture tests (Manual setup)
         Trial::test("request_secrets_env_vars", test_request_secrets),
         Trial::test(
+            "request_run_rejects_runtime_override_of_protected_variable",
+            test_request_run_rejects_runtime_override_of_protected_variable,
+        ),
+        Trial::test(
+            "request_run_rejects_secret_for_protected_variable",
+            test_request_run_rejects_secret_for_protected_variable,
+        ),
+        Trial::test(
             "request_json_output_ends_with_newline",
             test_request_json_output_ends_with_newline,
         ),
@@ -1066,6 +1074,54 @@ fn test_request_debug_traces_secret_and_variable_sources() -> Result<(), Failed>
         return Err(format!("Unexpected debug trace: {stderr}").into());
     }
     Ok(())
+}
+
+fn run_protected_fixture(
+    extra_args: &[&str],
+    env: Option<(&str, &str)>,
+) -> Result<std::process::Output, Failed> {
+    let mut command = rq_cmd();
+    command.args([
+        "request",
+        "run",
+        "-s",
+        "tests/request/run/fixtures/protected/protected.rq",
+        "-n",
+        "get",
+    ]);
+    command.args(extra_args);
+    if let Some((key, value)) = env {
+        command.env(key, value);
+    }
+    command
+        .output()
+        .map_err(|e| Failed::from(format!("Failed to execute command: {e}")))
+}
+
+fn expect_protected_rejection(output: std::process::Output, cause: &str) -> Result<(), Failed> {
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let expected = format!("Variable 'base_url' is protected and cannot be {cause}");
+    if output.status.code() != Some(3) || !stderr.contains(&expected) {
+        return Err(format!(
+            "Expected exit 3 with '{expected}', got {:?}: {stderr}",
+            output.status.code()
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn test_request_run_rejects_runtime_override_of_protected_variable() -> Result<(), Failed> {
+    let output = run_protected_fixture(&["-v", "base_url=http://localhost:9999"], None)?;
+    expect_protected_rejection(output, "overridden at run time")
+}
+
+fn test_request_run_rejects_secret_for_protected_variable() -> Result<(), Failed> {
+    let output = run_protected_fixture(&[], Some(("RQ__BASE_URL", "http://localhost:9999")))?;
+    expect_protected_rejection(
+        output,
+        "set by a secret (.env file or RQ__ environment variable)",
+    )
 }
 
 fn test_request_secrets() -> Result<(), Failed> {

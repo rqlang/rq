@@ -946,7 +946,8 @@ pub fn check_string(
     let mut iterations = 0;
     while iterations < 10 {
         iterations += 1;
-        let mut changed = resolve_vars_in_string(&mut result, &map, source_files, true, fs)?;
+        let mut changed = resolve_vars_in_string(&mut result, &map, source_files, true, fs)
+            .map_err(|error| explain_unresolved(error, context))?;
         changed |= validate_system_func(&mut result, &FUNC_PATTERN, source_files, fs)?;
         if !changed {
             changed =
@@ -962,7 +963,7 @@ pub fn check_string(
         let msg = if iterations >= 10 {
             format!("Recursion limit exceeded resolving '{var_name}': check for deeply nested variable references")
         } else {
-            format!("Unresolved variable: '{var_name}'")
+            unresolved_message(var_name, context)
         };
         let (line, col, path) = find_variable_location(fs, source_files, var_name);
         return Err(SyntaxError::with_file(
@@ -989,7 +990,8 @@ pub fn resolve_string(
     let mut iterations = 0;
     while iterations < 10 {
         iterations += 1;
-        let mut changed = resolve_vars_in_string(&mut result, &map, source_files, false, fs)?;
+        let mut changed = resolve_vars_in_string(&mut result, &map, source_files, false, fs)
+            .map_err(|error| explain_unresolved(error, context))?;
         changed |= try_resolve_system_func(&mut result, context, source_files, &FUNC_PATTERN, fs)?;
         if !changed {
             changed =
@@ -1005,7 +1007,7 @@ pub fn resolve_string(
         let msg = if iterations >= 10 {
             format!("Recursion limit exceeded resolving '{var_name}': check for deeply nested variable references")
         } else {
-            format!("Unresolved variable: '{var_name}'")
+            unresolved_message(var_name, context)
         };
         let (line, col, path) = find_variable_location(fs, source_files, var_name);
         return Err(SyntaxError::with_file(
@@ -1348,6 +1350,23 @@ pub fn collect_declared_variable_errors(
     errors
 }
 
+pub fn unresolved_message(var_name: &str, context: &VariableContext) -> String {
+    if context.must_be_set_by_environment(var_name) {
+        format!("Unresolved variable: '{var_name}': it is declared as 'protected let {var_name};', so an environment must set it")
+    } else {
+        format!("Unresolved variable: '{var_name}'")
+    }
+}
+
+fn explain_unresolved(mut error: SyntaxError, context: &VariableContext) -> SyntaxError {
+    if let Some(name) = extract_var_name_from_unresolved(&error.message) {
+        if error.message == format!("Unresolved variable: '{name}'") {
+            error.message = unresolved_message(&name, context);
+        }
+    }
+    error
+}
+
 fn extract_var_name_from_unresolved(message: &str) -> Option<String> {
     let prefix = "Unresolved variable: '";
     let start = message.find(prefix)? + prefix.len();
@@ -1409,6 +1428,7 @@ mod tests {
             endpoint_variables: Vec::new(),
             request_variables: Vec::new(),
             cli_variables: Vec::new(),
+            protected_variables: Vec::new(),
         }
     }
 

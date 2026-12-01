@@ -93,6 +93,7 @@ mod tests {
             endpoint_variables: vec![],
             request_variables: vec![],
             cli_variables: vec![],
+            protected_variables: vec![],
         };
         let url = "https://api.example.com/data".to_string();
         let headers = vec![("Content-Type".to_string(), "application/json".to_string())];

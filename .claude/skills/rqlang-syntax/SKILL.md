@@ -234,6 +234,24 @@ From highest to lowest:
 
 Within a layer, **last definition wins**. Interpolation is applied after the merge. If a name is unresolved in **all** layers, the engine errors out rather than substituting an empty string.
 
+### 4.3 Protected variables
+
+`protected let` makes a variable that only the `.rq` files decide: its top-level declaration and the `env` blocks. Secrets (`.env`, `RQ__` OS vars), execution-time variables (CLI `-v`, extension prompts, MCP `variables`), an `ep`-level `let` and `[required(name)]` cannot set it.
+
+```rq
+protected let base_url = "http://localhost:8080";   // default; envs may override
+
+env production {
+  base_url: "https://api.example.com",
+}
+```
+
+- Marker once, top level only; `env` blocks never repeat it. `protected` inside an `ep` is a parse error.
+- Redefining it (`let`/`protected let` with the same name, also across imports or inside an `ep`) or `[required(name)]` on it is an error at the redefining name.
+- A secret or runtime value with its name fails the request before sending, in every channel.
+- Without a value (`protected let base_url;`) every environment must set it: `check` reports each `env` that does not, and using it with no environment (or one that does not set it) reports `Unresolved variable: 'base_url': it is declared as 'protected let base_url;', so an environment must set it`.
+- Only the binding is protected, not the variables its value interpolates.
+
 ## 5. Built-in functions
 
 Functions are namespaced: `namespace.name(...)`. Invalid namespace/name or wrong arity causes an analysis-time error before any request runs.
@@ -630,6 +648,7 @@ Rules:
 | Headers literal | `$[ "K": "V", ... ]` |
 | JSON body literal | `${ "k": "v", "n": 123 }` |
 | Variable | `let name = value;` |
+| Protected variable | `protected let name = value;` / `protected let name;` |
 | Interpolation | `"{{name}}"` |
 | Environment | `env name { key: "value", }` |
 | Endpoint | `ep name(url, headers?, qs?) { rq ...; }` |

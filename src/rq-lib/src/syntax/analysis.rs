@@ -2,12 +2,14 @@ use super::{
     error::SyntaxError,
     fs::Fs,
     parse_result::ParseResult,
+    parse_result::{ProtectedVariable, VariableDeclaration},
     parsers::utils::starts_top_level_statement,
     parsers::{
         AuthParser, EndpointParser, EnvironmentParser, ImportParser, Parse, RequestParser,
         VariableParser,
     },
     reader::TokenReader,
+    rq_file::RqFile,
 };
 use std::path::PathBuf;
 
@@ -26,20 +28,123 @@ pub fn analyze_lenient(
     source: &str,
     fs: &dyn Fs,
 ) -> ParseResult {
-    analyze_impl(tokens, file_path, source, fs, true).unwrap_or_else(|_| ParseResult {
-        requests: Vec::new(),
-        request_scopes: Vec::new(),
-        environments: std::collections::HashMap::new(),
-        environment_locations: std::collections::HashMap::new(),
-        environment_colors: std::collections::HashMap::new(),
-        confirm_environments: std::collections::HashSet::new(),
-        auth_providers: std::collections::HashMap::new(),
-        endpoints: std::collections::HashMap::new(),
-        file_variables: Vec::new(),
-        imported_files: Vec::new(),
-        let_variable_locations: std::collections::HashMap::new(),
-        env_variable_locations: std::collections::HashMap::new(),
-    })
+    analyze_impl(tokens, file_path, source, fs, true).unwrap_or_default()
+}
+
+pub fn protection_errors(rq_file: &RqFile) -> Vec<SyntaxError> {
+    let owners = protection_owners(&rq_file.protected_variables);
+    let mut errors = redefinition_errors(rq_file, &owners);
+    errors.extend(required_protected_errors(rq_file, &owners));
+    errors.extend(missing_environment_value_errors(rq_file, &owners));
+    errors
+}
+
+fn protection_owners(protected: &[ProtectedVariable]) -> Vec<&ProtectedVariable> {
+    let mut owners: Vec<&ProtectedVariable> = Vec::new();
+    for candidate in protected {
+        if !owners
+            .iter()
+            .any(|owner| owner.declaration.name == candidate.declaration.name)
+        {
+            owners.push(candidate);
+        }
+    }
+    owners
+}
+
+fn redefinition_errors(rq_file: &RqFile, owners: &[&ProtectedVariable]) -> Vec<SyntaxError> {
+    rq_file
+        .variable_declarations
+        .iter()
+        .filter(|declaration| {
+            owners.iter().any(|owner| {
+                owner.declaration.name == declaration.name && owner.declaration != **declaration
+            })
+        })
+        .map(|declaration| {
+            error_at(
+                declaration,
+                format!(
+                    "Variable '{}' is protected and cannot be redefined",
+                    declaration.name
+                ),
+            )
+        })
+        .collect()
+}
+
+fn required_protected_errors(rq_file: &RqFile, owners: &[&ProtectedVariable]) -> Vec<SyntaxError> {
+    rq_file
+        .request_scopes
+        .iter()
+        .flat_map(|scope| {
+            scope
+                .required_variables
+                .iter()
+                .map(|required| VariableDeclaration {
+                    name: required.name.clone(),
+                    file: scope.source_path.clone(),
+                    line: required.line,
+                    character: required.character,
+                })
+        })
+        .filter(|required| {
+            owners
+                .iter()
+                .any(|owner| owner.declaration.name == required.name)
+        })
+        .map(|required| {
+            error_at(
+                &required,
+                format!(
+                    "Variable '{}' is protected and cannot be declared with 'required'",
+                    required.name
+                ),
+            )
+        })
+        .collect()
+}
+
+fn missing_environment_value_errors(
+    rq_file: &RqFile,
+    owners: &[&ProtectedVariable],
+) -> Vec<SyntaxError> {
+    let mut environments: Vec<(&String, &Vec<super::Variable>)> =
+        rq_file.environments.iter().collect();
+    environments.sort_by(|a, b| a.0.cmp(b.0));
+    let mut errors = Vec::new();
+    for owner in owners.iter().filter(|owner| !owner.has_value) {
+        let name = &owner.declaration.name;
+        for (env_name, variables) in &environments {
+            if variables.iter().any(|variable| &variable.name == name) {
+                continue;
+            }
+            let Some((file, line, character)) = rq_file.environment_locations.get(*env_name) else {
+                continue;
+            };
+            let location = VariableDeclaration {
+                name: (*env_name).clone(),
+                file: file.clone(),
+                line: *line,
+                character: *character,
+            };
+            errors.push(error_at(
+                &location,
+                format!("Environment '{env_name}' must set '{name}', declared as 'protected let {name};'"),
+            ));
+        }
+    }
+    errors
+}
+
+fn error_at(declaration: &VariableDeclaration, message: String) -> SyntaxError {
+    SyntaxError::with_file(
+        message,
+        declaration.line + 1,
+        declaration.character + 1,
+        0..0,
+        declaration.file.clone(),
+    )
 }
 
 fn analyze_impl(
@@ -51,20 +156,7 @@ fn analyze_impl(
 ) -> Result<ParseResult, SyntaxError> {
     let mut r = TokenReader::new(tokens.to_vec(), file_path, source.to_string());
     r.lenient = lenient;
-    let mut result = ParseResult {
-        requests: Vec::new(),
-        request_scopes: Vec::new(),
-        environments: std::collections::HashMap::new(),
-        environment_locations: std::collections::HashMap::new(),
-        environment_colors: std::collections::HashMap::new(),
-        confirm_environments: std::collections::HashSet::new(),
-        auth_providers: std::collections::HashMap::new(),
-        endpoints: std::collections::HashMap::new(),
-        file_variables: Vec::new(),
-        imported_files: Vec::new(),
-        let_variable_locations: std::collections::HashMap::new(),
-        env_variable_locations: std::collections::HashMap::new(),
-    };
+    let mut result = ParseResult::default();
 
     let parsers: Vec<Box<dyn Parse>> = vec![
         Box::new(ImportParser),

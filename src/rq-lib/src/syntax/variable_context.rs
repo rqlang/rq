@@ -1,3 +1,4 @@
+use crate::syntax::parse_result::ProtectedVariable;
 use crate::syntax::RqFile;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -23,6 +24,7 @@ pub struct VariableContext {
     pub endpoint_variables: Vec<Variable>,
     pub request_variables: Vec<Variable>,
     pub cli_variables: Vec<Variable>,
+    pub protected_variables: Vec<ProtectedVariable>,
 }
 
 #[derive(Default, Clone)]
@@ -33,6 +35,7 @@ pub struct VariableContextBuilder {
     endpoint_variables: Vec<Variable>,
     request_variables: Vec<Variable>,
     cli_variables: Vec<Variable>,
+    protected_variables: Vec<ProtectedVariable>,
 }
 
 impl VariableContextBuilder {
@@ -66,6 +69,11 @@ impl VariableContextBuilder {
         self
     }
 
+    pub fn protected_variables(mut self, v: Vec<ProtectedVariable>) -> Self {
+        self.protected_variables = v;
+        self
+    }
+
     pub fn build(self) -> VariableContext {
         VariableContext {
             file_variables: self.file_variables,
@@ -74,6 +82,7 @@ impl VariableContextBuilder {
             endpoint_variables: self.endpoint_variables,
             request_variables: self.request_variables,
             cli_variables: self.cli_variables,
+            protected_variables: self.protected_variables,
         }
     }
 }
@@ -126,6 +135,7 @@ impl VariableContext {
             .file_variables(rq_file.file_variables.clone())
             .environment_variables(environment_variables)
             .secret_variables(secrets)
+            .protected_variables(rq_file.protected_variables.clone())
     }
 
     pub fn as_map(&self) -> std::collections::HashMap<&str, &VariableValue> {
@@ -175,6 +185,41 @@ impl VariableContext {
             .map(|v| &v.value)
     }
 
+    pub fn is_protected(&self, name: &str) -> bool {
+        self.protected_variables
+            .iter()
+            .any(|protected| protected.declaration.name == name)
+    }
+
+    pub fn must_be_set_by_environment(&self, name: &str) -> bool {
+        self.protected_variables
+            .iter()
+            .any(|protected| protected.declaration.name == name && !protected.has_value)
+    }
+
+    pub fn protection_error(&self) -> Option<String> {
+        let layers: [(&str, &Vec<Variable>); 4] = [
+            (
+                "set by a secret (.env file or RQ__ environment variable)",
+                &self.secret_variables,
+            ),
+            ("redefined inside an endpoint", &self.endpoint_variables),
+            ("declared with 'required'", &self.request_variables),
+            ("overridden at run time", &self.cli_variables),
+        ];
+        layers.into_iter().find_map(|(violation, variables)| {
+            variables
+                .iter()
+                .find(|variable| self.is_protected(&variable.name))
+                .map(|variable| {
+                    format!(
+                        "Variable '{}' is protected and cannot be {violation}",
+                        variable.name
+                    )
+                })
+        })
+    }
+
     pub fn all_variables(&self) -> Vec<Variable> {
         let mut all = Vec::new();
         all.extend(self.file_variables.clone());
@@ -189,7 +234,8 @@ impl VariableContext {
 
 #[cfg(test)]
 mod tests {
-    use super::{Variable, VariableContext, VariableValue};
+    use super::{Variable, VariableContext, VariableContextBuilder, VariableValue};
+    use crate::syntax::parse_result::{ProtectedVariable, VariableDeclaration};
 
     fn host(level: &str) -> Vec<Variable> {
         vec![Variable {
@@ -268,5 +314,83 @@ mod tests {
     fn source_of_an_undefined_variable_is_none() {
         let target = VariableContext::builder().build();
         assert_eq!(target.source_of("host"), None);
+    }
+
+    fn protected_host() -> Vec<ProtectedVariable> {
+        vec![ProtectedVariable {
+            declaration: VariableDeclaration {
+                name: "host".to_string(),
+                file: "main.rq".to_string(),
+                line: 0,
+                character: 14,
+            },
+            has_value: true,
+        }]
+    }
+
+    fn protection_error_with(builder: VariableContextBuilder) -> Option<String> {
+        builder
+            .protected_variables(protected_host())
+            .build()
+            .protection_error()
+    }
+
+    #[test]
+    fn an_environment_may_set_a_protected_variable() {
+        let target = protection_error_with(
+            VariableContext::builder()
+                .file_variables(host("let"))
+                .environment_variables(host("env")),
+        );
+        assert_eq!(target, None);
+    }
+
+    #[test]
+    fn a_secret_cannot_set_a_protected_variable() {
+        let target =
+            protection_error_with(VariableContext::builder().secret_variables(host("secret")));
+        assert_eq!(
+            target.as_deref(),
+            Some("Variable 'host' is protected and cannot be set by a secret (.env file or RQ__ environment variable)")
+        );
+    }
+
+    #[test]
+    fn an_endpoint_cannot_redefine_a_protected_variable() {
+        let target =
+            protection_error_with(VariableContext::builder().endpoint_variables(host("endpoint")));
+        assert_eq!(
+            target.as_deref(),
+            Some("Variable 'host' is protected and cannot be redefined inside an endpoint")
+        );
+    }
+
+    #[test]
+    fn a_request_cannot_require_a_protected_variable() {
+        let target =
+            protection_error_with(VariableContext::builder().request_variables(host("request")));
+        assert_eq!(
+            target.as_deref(),
+            Some("Variable 'host' is protected and cannot be declared with 'required'")
+        );
+    }
+
+    #[test]
+    fn a_runtime_value_cannot_override_a_protected_variable() {
+        let target = protection_error_with(VariableContext::builder().cli_variables(host("cli")));
+        assert_eq!(
+            target.as_deref(),
+            Some("Variable 'host' is protected and cannot be overridden at run time")
+        );
+    }
+
+    #[test]
+    fn a_protected_variable_without_value_must_be_set_by_an_environment() {
+        let mut protected = protected_host();
+        protected[0].has_value = false;
+        let target = VariableContext::builder()
+            .protected_variables(protected)
+            .build();
+        assert!(target.must_be_set_by_environment("host"));
     }
 }

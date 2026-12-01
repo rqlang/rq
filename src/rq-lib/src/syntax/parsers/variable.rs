@@ -9,10 +9,10 @@ use crate::syntax::fs::Fs;
 use crate::syntax::{
     error::SyntaxError,
     keywords::{
-        KW_LET, OP_ASSIGN, PUNC_COLON, PUNC_DOLLAR, PUNC_DOT, PUNC_LBRACE, PUNC_LBRACKET,
-        PUNC_RBRACE, PUNC_RBRACKET, PUNC_SEMI,
+        KW_LET, KW_PROTECTED, OP_ASSIGN, PUNC_COLON, PUNC_DOLLAR, PUNC_DOT, PUNC_LBRACE,
+        PUNC_LBRACKET, PUNC_RBRACE, PUNC_RBRACKET, PUNC_SEMI,
     },
-    parse_result::ParseResult,
+    parse_result::{ParseResult, ProtectedVariable, VariableDeclaration},
     reader::{expect, TokenReader},
     token::TokenType,
     variable_context::{Variable, VariableValue},
@@ -21,7 +21,7 @@ use crate::syntax::{
 pub struct VariableParser;
 impl Parse for VariableParser {
     fn can_parse(&self, r: &TokenReader) -> bool {
-        r.is_keyword(KW_LET)
+        r.is_keyword(KW_LET) || r.is_keyword(KW_PROTECTED)
     }
     fn parse(
         &self,
@@ -29,19 +29,63 @@ impl Parse for VariableParser {
         result: &mut ParseResult,
         _fs: &dyn Fs,
     ) -> Result<(), SyntaxError> {
-        let (var, line, character) = parse_variable_declaration(r)?;
-        let file = r.file_path.to_string_lossy().to_string();
-        result
-            .let_variable_locations
-            .insert(var.name.clone(), (file, line, character));
-        result.file_variables.push(var);
+        let protected = r.is_keyword(KW_PROTECTED);
+        let (name, value, declaration) = if protected {
+            parse_protected_declaration(r)?
+        } else {
+            let (var, declaration) = parse_located_declaration(r)?;
+            (var.name, Some(var.value), declaration)
+        };
+        result.let_variable_locations.insert(
+            name.clone(),
+            (
+                declaration.file.clone(),
+                declaration.line,
+                declaration.character,
+            ),
+        );
+        result.variable_declarations.push(declaration.clone());
+        if protected {
+            result.protected_variables.push(ProtectedVariable {
+                declaration,
+                has_value: value.is_some(),
+            });
+        }
+        if let Some(value) = value {
+            result.file_variables.push(Variable { name, value });
+        }
         Ok(())
     }
 }
 
-pub fn parse_variable_declaration(
+pub fn parse_located_declaration(
     r: &mut TokenReader,
-) -> Result<(Variable, usize, usize), SyntaxError> {
+) -> Result<(Variable, VariableDeclaration), SyntaxError> {
+    let declaration = parse_declaration_name(r)?;
+    expect_assignment(r, format!("Expected '{OP_ASSIGN}'"))?;
+    let value = parse_variable_value(r)?;
+    expect_semicolon(r)?;
+    let name = declaration.name.clone();
+    Ok((Variable { name, value }, declaration))
+}
+
+fn parse_protected_declaration(
+    r: &mut TokenReader,
+) -> Result<(String, Option<VariableValue>, VariableDeclaration), SyntaxError> {
+    r.advance();
+    r.skip_ignorable();
+    let declaration = parse_declaration_name(r)?;
+    let value = if r.cur().is_some_and(is_semicolon) {
+        None
+    } else {
+        expect_assignment(r, format!("Expected '{OP_ASSIGN}' or '{PUNC_SEMI}'"))?;
+        Some(parse_variable_value(r)?)
+    };
+    expect_semicolon(r)?;
+    Ok((declaration.name.clone(), value, declaration))
+}
+
+fn parse_declaration_name(r: &mut TokenReader) -> Result<VariableDeclaration, SyntaxError> {
     expect(
         r,
         |t| t.token_type == TokenType::Keyword && t.value == KW_LET,
@@ -54,30 +98,37 @@ pub fn parse_variable_declaration(
         |t| matches!(t.token_type, TokenType::Identifier),
         "Expected identifier",
     )?;
-    let name = name_tok.value.clone();
     let (line_1, col_1) = r.get_line_col(name_tok.span.start);
-    let line = line_1.saturating_sub(1);
-    let character = col_1.saturating_sub(1);
     r.advance();
     r.skip_ignorable();
+    Ok(VariableDeclaration {
+        name: name_tok.value,
+        file: r.file_path.to_string_lossy().to_string(),
+        line: line_1.saturating_sub(1),
+        character: col_1.saturating_sub(1),
+    })
+}
+
+fn expect_assignment(r: &mut TokenReader, message: String) -> Result<(), SyntaxError> {
     expect(
         r,
         |t| t.token_type == TokenType::Operator && t.value == OP_ASSIGN,
-        format!("Expected '{OP_ASSIGN}'"),
+        message,
     )?;
     r.advance();
     r.skip_ignorable();
-    let value = parse_variable_value(r)?;
+    Ok(())
+}
+
+fn expect_semicolon(r: &mut TokenReader) -> Result<(), SyntaxError> {
     r.skip_ignorable();
-
-    expect(
-        r,
-        |t| t.token_type == TokenType::Punctuation && t.value == PUNC_SEMI,
-        format!("Expected '{PUNC_SEMI}'"),
-    )?;
+    expect(r, is_semicolon, format!("Expected '{PUNC_SEMI}'"))?;
     r.advance();
+    Ok(())
+}
 
-    Ok((Variable { name, value }, line, character))
+fn is_semicolon(t: &crate::syntax::token::Token) -> bool {
+    t.token_type == TokenType::Punctuation && t.value == PUNC_SEMI
 }
 
 fn parse_variable_value(r: &mut TokenReader) -> Result<VariableValue, SyntaxError> {

@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 2,
+      "column": 5,
+      "message": "Variable 'host' is protected and cannot be redefined"
+    }
+  ]
+}

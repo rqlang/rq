@@ -1,0 +1,1 @@
+Error: Syntax error in tests/request/run/input/protected/without_environment__code_2__.rq at line 7, column 17: Unresolved variable: 'base_url': it is declared as 'protected let base_url;', so an environment must set it

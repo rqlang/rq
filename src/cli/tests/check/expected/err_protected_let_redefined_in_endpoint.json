@@ -1,0 +1,10 @@
+{
+  "errors": [
+    {
+      "file": "{{*}}",
+      "line": 4,
+      "column": 7,
+      "message": "Variable 'version' is protected and cannot be redefined"
+    }
+  ]
+}

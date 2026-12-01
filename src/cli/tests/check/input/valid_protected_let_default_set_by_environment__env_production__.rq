@@ -1,0 +1,9 @@
+protected let base_url = "http://localhost:8080";
+
+env production {
+  base_url: "https://api.example.com",
+}
+
+env local {}
+
+rq get("{{base_url}}/get");

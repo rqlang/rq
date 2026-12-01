@@ -10,16 +10,18 @@ use super::{
         can_parse_attributed, claim_parameter_slot, parse_headers_array, parse_string_value,
         parse_url_value, peek_slot_value, record_binding, starts_endpoint_statement, SlotTracker,
     },
-    variable::parse_variable_declaration,
+    variable::parse_located_declaration,
 };
 use crate::syntax::fs::Fs;
 use crate::syntax::{
     error::SyntaxError,
     keywords::{
-        KW_EP, KW_LET, KW_RQ, OP_GT, OP_LT, PUNC_COMMA, PUNC_LBRACE, PUNC_LBRACKET, PUNC_LPAREN,
-        PUNC_RBRACE, PUNC_RPAREN, PUNC_SEMI,
+        KW_EP, KW_LET, KW_PROTECTED, KW_RQ, OP_GT, OP_LT, PUNC_COMMA, PUNC_LBRACE, PUNC_LBRACKET,
+        PUNC_LPAREN, PUNC_RBRACE, PUNC_RPAREN, PUNC_SEMI,
     },
-    parse_result::{EndpointDefinition, OutputPath, ParseResult, RequestScope},
+    parse_result::{
+        EndpointDefinition, OutputPath, ParseResult, RequestScope, VariableDeclaration,
+    },
     reader::{expect, TokenReader},
     token::TokenType,
     types::{ParameterSlot, SlotBinding, SlotValue},
@@ -41,6 +43,7 @@ impl Parse for EndpointParser {
             &result.requests,
             &result.endpoints,
             &mut result.request_scopes,
+            &mut result.variable_declarations,
         )?;
         result.requests.append(&mut ep);
         result.endpoints.insert(ep_def.name.clone(), ep_def);
@@ -148,6 +151,7 @@ pub(crate) fn parse_endpoint_with_context(
     existing_requests: &[crate::syntax::parse_result::RequestWithVariables],
     existing_endpoints: &std::collections::HashMap<String, EndpointDefinition>,
     scopes: &mut Vec<RequestScope>,
+    declarations: &mut Vec<VariableDeclaration>,
 ) -> Result<EndpointParseResult, SyntaxError> {
     let declaration_start = r.cur().map(|t| t.span.start);
     let mut ctx = AttributeContext::default();
@@ -379,10 +383,20 @@ pub(crate) fn parse_endpoint_with_context(
                 break;
             }
         }
+        if r.is_keyword(KW_PROTECTED) && !r.lenient {
+            let span = r.cur().map(|t| t.span.clone()).unwrap_or_default();
+            return Err(r.create_error(
+                format!("'{KW_PROTECTED}' is only allowed on top-level variables"),
+                span,
+            ));
+        }
         if r.is_keyword(KW_LET) {
             let start_idx = r.idx;
-            match parse_variable_declaration(r) {
-                Ok((var, _, _)) => endpoint_variables.push(var),
+            match parse_located_declaration(r) {
+                Ok((var, declaration)) => {
+                    declarations.push(declaration);
+                    endpoint_variables.push(var);
+                }
                 Err(_) if r.lenient => {
                     r.idx = start_idx;
                     r.skip_statement(&starts_endpoint_statement);

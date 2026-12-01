@@ -1,0 +1,4 @@
+protected let id = "1";
+
+[required(id)]
+rq get("http://localhost:8080/items/{{id}}");

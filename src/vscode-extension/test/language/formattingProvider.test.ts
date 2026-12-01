@@ -233,6 +233,10 @@ describe('formatRqDocument', () => {
             expect(fmt('protected  let base_url ;')).toBe('protected let base_url;\n');
         });
 
+        test('keeps runs of spaces after a keyword inside a string literal', () => {
+            expect(fmt('rq get("http://h/?q=protected   area&let  x");')).toBe('rq get("http://h/?q=protected   area&let  x");\n');
+        });
+
         test('is idempotent on protected declarations', () => {
             const once = fmt('protected let a;\nprotected   let b =  "x";\nlet c = "y";');
             expect(fmt(once)).toBe(once);

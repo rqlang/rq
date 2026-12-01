@@ -1405,17 +1405,21 @@ impl RqClient {
         }
     }
 
-    fn protected_secret_error(context: &VariableContext) -> Option<RqError> {
-        let protected = context.protected_secret()?;
-        let message = context.protection_error()?;
-        let declaration = &protected.declaration;
-        Some(RqError::Syntax(SyntaxError::with_file(
-            message,
-            declaration.line + 1,
-            declaration.character + 1,
-            0..0,
-            declaration.file.clone(),
-        )))
+    fn protected_secret_errors(context: &VariableContext) -> Vec<RqError> {
+        context
+            .protected_secrets()
+            .into_iter()
+            .map(|(protected, message)| {
+                let declaration = &protected.declaration;
+                RqError::Syntax(SyntaxError::with_file(
+                    message,
+                    declaration.line + 1,
+                    declaration.character + 1,
+                    0..0,
+                    declaration.file.clone(),
+                ))
+            })
+            .collect()
     }
 
     fn require_runtime_variables(request: &Request, cli_vars: &[Variable]) -> Result<(), RqError> {
@@ -1865,9 +1869,7 @@ impl RqClient {
     ) -> Vec<RqError> {
         let file_context = self.file_context(rq_file, source_path, env_name);
         let base_context = file_context.clone().build();
-        let mut errors: Vec<RqError> = Self::protected_secret_error(&base_context)
-            .into_iter()
-            .collect();
+        let mut errors = Self::protected_secret_errors(&base_context);
         let secret_vars = &base_context.secret_variables;
 
         let mut checked_names: std::collections::HashSet<String> = std::collections::HashSet::new();

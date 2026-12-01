@@ -1,6 +1,13 @@
 use crate::syntax::parse_result::{is_protected, ProtectedVariable};
 use crate::syntax::RqFile;
 
+const SECRET_VIOLATION: &str = "set by a secret (.env file or RQ__ environment variable)";
+const RUNTIME_VIOLATION: &str = "overridden at run time";
+
+fn protection_message(name: &str, violation: &str) -> String {
+    format!("Variable '{name}' is protected and cannot be {violation}")
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum VariableValue {
     String(String),
@@ -193,31 +200,39 @@ impl VariableContext {
 
     pub fn protection_error(&self) -> Option<String> {
         let layers: [(&str, &Vec<Variable>); 2] = [
-            (
-                "set by a secret (.env file or RQ__ environment variable)",
-                &self.secret_variables,
-            ),
-            ("overridden at run time", &self.cli_variables),
+            (SECRET_VIOLATION, &self.secret_variables),
+            (RUNTIME_VIOLATION, &self.cli_variables),
         ];
         layers.into_iter().find_map(|(violation, variables)| {
             variables
                 .iter()
                 .find(|variable| is_protected(&self.protected_variables, &variable.name))
-                .map(|variable| {
-                    format!(
-                        "Variable '{}' is protected and cannot be {violation}",
-                        variable.name
-                    )
-                })
+                .map(|variable| protection_message(&variable.name, violation))
         })
     }
 
-    pub fn protected_secret(&self) -> Option<&ProtectedVariable> {
-        self.protected_variables.iter().find(|protected| {
-            self.secret_variables
-                .iter()
-                .any(|secret| secret.name == protected.declaration.name)
-        })
+    pub fn protected_secrets(&self) -> Vec<(&ProtectedVariable, String)> {
+        let mut reported: Vec<&str> = Vec::new();
+        self.secret_variables
+            .iter()
+            .filter_map(|secret| {
+                self.protected_variables
+                    .iter()
+                    .find(|protected| protected.declaration.name == secret.name)
+            })
+            .filter(|protected| {
+                let name = protected.declaration.name.as_str();
+                let first = !reported.contains(&name);
+                reported.push(name);
+                first
+            })
+            .map(|protected| {
+                (
+                    protected,
+                    protection_message(&protected.declaration.name, SECRET_VIOLATION),
+                )
+            })
+            .collect()
     }
 
     pub fn all_variables(&self) -> Vec<Variable> {
@@ -361,6 +376,51 @@ mod tests {
         assert_eq!(
             target.as_deref(),
             Some("Variable 'host' is protected and cannot be overridden at run time")
+        );
+    }
+
+    fn protected(name: &str, line: usize) -> ProtectedVariable {
+        ProtectedVariable {
+            declaration: VariableDeclaration {
+                name: name.to_string(),
+                file: "main.rq".to_string(),
+                line,
+                character: 14,
+            },
+            has_value: true,
+        }
+    }
+
+    fn secret(name: &str) -> Variable {
+        Variable {
+            name: name.to_string(),
+            value: VariableValue::String("secret".to_string()),
+        }
+    }
+
+    #[test]
+    fn each_protected_secret_is_reported_at_its_own_declaration() {
+        let context = VariableContext::builder()
+            .protected_variables(vec![protected("base_url", 0), protected("tenant", 1)])
+            .secret_variables(vec![secret("tenant"), secret("base_url"), secret("tenant")])
+            .build();
+        let target: Vec<(usize, String)> = context
+            .protected_secrets()
+            .into_iter()
+            .map(|(protected, message)| (protected.declaration.line, message))
+            .collect();
+        assert_eq!(
+            target,
+            vec![
+                (
+                    1,
+                    "Variable 'tenant' is protected and cannot be set by a secret (.env file or RQ__ environment variable)".to_string()
+                ),
+                (
+                    0,
+                    "Variable 'base_url' is protected and cannot be set by a secret (.env file or RQ__ environment variable)".to_string()
+                ),
+            ]
         );
     }
 

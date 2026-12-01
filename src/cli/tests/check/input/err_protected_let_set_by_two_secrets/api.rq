@@ -1,0 +1,4 @@
+protected let base_url = "http://localhost:8080";
+protected let tenant = "acme";
+
+rq get("{{base_url}}/{{tenant}}");

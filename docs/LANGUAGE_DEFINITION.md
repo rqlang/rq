@@ -351,9 +351,10 @@ rq health("{{base_url}}/health");
 - The marker goes once, on the top-level declaration. `env` blocks never repeat it: every environment may set the variable, and one that does not keeps the declared value. The protection holds whichever environment is selected.
 - A protected variable is declared once. Another `let` or `protected let` with the same name — in the same file, in an imported one, or inside an `ep` — is an error, and so is `[required(name)]`. `check` reports each one at the name that redefines it.
 - Order does not matter here, unlike the "last definition wins" rule of [Imports](#imports): a `let` written after the `protected let` and one written before it are both errors, even though the merge would let the later one win. The first `protected let` in the merged file, imports counted where their `import` statement is, is the declaration; every other definition of the name is reported.
-- These errors make the whole file invalid: no request in it runs, not only the ones that use the variable.
+- These errors make the whole file invalid, like a syntax error: no request in it runs or is listed, not only the ones that use the variable.
 - At run time, a secret or an execution-time variable with the same name stops the request before anything is sent, in the CLI, the VS Code extension and the MCP server alike. It does so even when the request does not use the variable: the name being present is enough. A `.env` key scoped to one environment (`ENV__LOCAL__BASE_URL`) fails only the runs against that environment, and `check` only sees it when that environment is selected with `-e`.
 - `protected` is only allowed on top-level declarations; inside an `ep` it is a parse error.
+- `protected` is a reserved word, like `let`, `rq`, `ep`, `env`, `auth` and `import`: it cannot name a variable, a request, an endpoint, an auth provider or an `env` key.
 - Protection covers the binding, not what its value refers to: in `protected let url = "{{host}}/api";`, `host` keeps its own rules.
 
 #### Variables that every environment must set

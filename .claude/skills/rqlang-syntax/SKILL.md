@@ -246,7 +246,7 @@ env production {
 }
 ```
 
-- Marker once, top level only; `env` blocks never repeat it. `protected` inside an `ep` is a parse error.
+- Marker once, top level only; `env` blocks never repeat it. `protected` inside an `ep` is a parse error. `protected` is a reserved word: it cannot be used as a name.
 - Redefining it (`let`/`protected let` with the same name, also across imports or inside an `ep`) or `[required(name)]` on it is an error at the redefining name.
 - A secret or runtime value with its name fails the request before sending, in every channel.
 - Without a value (`protected let base_url;`) every environment must set it: `check` reports each `env` that does not, and using it with no environment (or one that does not set it) reports `Unresolved variable: 'base_url': it is declared as 'protected let base_url;', so an environment must set it`.

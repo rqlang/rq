@@ -19,7 +19,7 @@ impl LintRule for Rule {
             let VariableValue::String(value) = &var.value else {
                 continue;
             };
-            if looks_like_json(value) || is_protected(&var.name, ctx) {
+            if looks_like_json(value) || ctx.rq_file.is_protected(&var.name) {
                 continue;
             }
             if !looks_like_resource_identifier(&var.name) {
@@ -54,13 +54,6 @@ impl LintRule for Rule {
             });
         }
     }
-}
-
-fn is_protected(name: &str, ctx: &LintContext) -> bool {
-    ctx.rq_file
-        .protected_variables
-        .iter()
-        .any(|protected| protected.declaration.name == name)
 }
 
 fn looks_like_json(value: &str) -> bool {

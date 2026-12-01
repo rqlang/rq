@@ -13,6 +13,7 @@ use crate::lint::{lint_rq_file, LintDiagnostic, LintScope, WorkspaceCollector, W
 use crate::logger::Logger;
 use crate::response_body::{OutputTarget, ResponseBody};
 use crate::syntax::auth::Config as AuthConfig;
+use crate::syntax::error::SyntaxError;
 use crate::syntax::parse_result::{
     AuthLocation, RequestScope, RequestWithVariables, RequiredVariable,
 };
@@ -195,7 +196,7 @@ impl RqClient {
             request_variables,
             cli_vars,
         );
-        Self::reject_protection_violations(&rq_file, &context)?;
+        Self::reject_protection_violations(&context)?;
         if skip_required_variables {
             let defined = context.as_map();
             let placeholders = Self::empty_variables(
@@ -1116,11 +1117,7 @@ impl RqClient {
     }
 
     fn declaration_source(rq_file: &RqFile, name: &str) -> &'static str {
-        let protected = rq_file
-            .protected_variables
-            .iter()
-            .any(|protected| protected.declaration.name == name);
-        if protected {
+        if rq_file.is_protected(name) {
             "protected"
         } else {
             "let"
@@ -1253,7 +1250,7 @@ impl RqClient {
             request_variables,
             cli_vars,
         );
-        Self::reject_protection_violations(rq_file, &context)?;
+        Self::reject_protection_violations(&context)?;
         Self::require_runtime_variables(&request, &context.cli_variables)?;
         let search_paths = Self::build_search_paths(
             &request,
@@ -1401,20 +1398,24 @@ impl RqClient {
             || environment.is_some_and(|name| rq_file.confirm_environments.contains(name))
     }
 
-    fn reject_protection_violations(
-        rq_file: &RqFile,
-        context: &VariableContext,
-    ) -> Result<(), RqError> {
-        if let Some(error) = crate::syntax::analysis::protection_errors(rq_file)
-            .into_iter()
-            .next()
-        {
-            return Err(RqError::Syntax(error));
-        }
+    fn reject_protection_violations(context: &VariableContext) -> Result<(), RqError> {
         match context.protection_error() {
             Some(message) => Err(RqError::Validation(message)),
             None => Ok(()),
         }
+    }
+
+    fn protected_secret_error(context: &VariableContext) -> Option<RqError> {
+        let protected = context.protected_secret()?;
+        let message = context.protection_error()?;
+        let declaration = &protected.declaration;
+        Some(RqError::Syntax(SyntaxError::with_file(
+            message,
+            declaration.line + 1,
+            declaration.character + 1,
+            0..0,
+            declaration.file.clone(),
+        )))
     }
 
     fn require_runtime_variables(request: &Request, cli_vars: &[Variable]) -> Result<(), RqError> {
@@ -1862,14 +1863,11 @@ impl RqClient {
         source_path: &Path,
         env_name: Option<&str>,
     ) -> Vec<RqError> {
-        let mut errors: Vec<RqError> = crate::syntax::analysis::protection_errors(rq_file)
-            .into_iter()
-            .map(RqError::Syntax)
-            .collect();
-
         let file_context = self.file_context(rq_file, source_path, env_name);
         let base_context = file_context.clone().build();
-        errors.extend(base_context.protection_error().map(RqError::Validation));
+        let mut errors: Vec<RqError> = Self::protected_secret_error(&base_context)
+            .into_iter()
+            .collect();
         let secret_vars = &base_context.secret_variables;
 
         let mut checked_names: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -5056,6 +5054,44 @@ mod protected_variable_tests {
         assert!(target.is_err_and(
             |e| e.contains("Variable 'base_url' is protected and cannot be set by a secret")
         ));
+    }
+
+    fn redefined() -> (TempDir, PathBuf) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let main = dir.path().join("main.rq");
+        std::fs::write(
+            &main,
+            "protected let host = \"http://a\";\nlet host = \"http://b\";\n\nrq get(\"{{host}}/x\");\n",
+        )
+        .expect("main.rq");
+        (dir, main)
+    }
+
+    #[test]
+    fn details_without_interpolation_reject_a_redefined_protected_variable() {
+        let (_dir, main) = redefined();
+        let target = RqClient::default().get_request_details(
+            RequestTarget::new(&main, "get"),
+            None,
+            false,
+            false,
+            &[],
+        );
+        assert!(target.is_err_and(|e| e.to_string().contains("cannot be redefined")));
+    }
+
+    #[test]
+    fn listing_reports_a_redefined_protected_variable() {
+        let (dir, _main) = redefined();
+        let (requests, errors) = RqClient::default()
+            .list_requests(dir.path())
+            .expect("list_requests failed");
+        assert!(
+            requests.is_empty()
+                && errors
+                    .iter()
+                    .any(|e| e.to_string().contains("cannot be redefined"))
+        );
     }
 
     #[test]

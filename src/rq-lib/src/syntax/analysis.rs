@@ -10,6 +10,7 @@ use super::{
     },
     reader::TokenReader,
     rq_file::RqFile,
+    variable_context::Variable,
 };
 use std::path::PathBuf;
 
@@ -109,8 +110,7 @@ fn missing_environment_value_errors(
     rq_file: &RqFile,
     owners: &[&ProtectedVariable],
 ) -> Vec<SyntaxError> {
-    let mut environments: Vec<(&String, &Vec<super::Variable>)> =
-        rq_file.environments.iter().collect();
+    let mut environments: Vec<(&String, &Vec<Variable>)> = rq_file.environments.iter().collect();
     environments.sort_by(|a, b| a.0.cmp(b.0));
     let mut errors = Vec::new();
     for owner in owners.iter().filter(|owner| !owner.has_value) {

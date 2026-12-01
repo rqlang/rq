@@ -14,7 +14,7 @@ use crate::syntax::{
     },
     parse_result::{ParseResult, ProtectedVariable, VariableDeclaration},
     reader::{expect, TokenReader},
-    token::TokenType,
+    token::{Token, TokenType},
     variable_context::{Variable, VariableValue},
 };
 
@@ -127,7 +127,7 @@ fn expect_semicolon(r: &mut TokenReader) -> Result<(), SyntaxError> {
     Ok(())
 }
 
-fn is_semicolon(t: &crate::syntax::token::Token) -> bool {
+fn is_semicolon(t: &Token) -> bool {
     t.token_type == TokenType::Punctuation && t.value == PUNC_SEMI
 }
 
@@ -181,10 +181,7 @@ fn parse_variable_value(r: &mut TokenReader) -> Result<VariableValue, SyntaxErro
     }
 }
 
-fn parse_identifier_value(
-    r: &mut TokenReader,
-    t: &crate::syntax::token::Token,
-) -> Result<VariableValue, SyntaxError> {
+fn parse_identifier_value(r: &mut TokenReader, t: &Token) -> Result<VariableValue, SyntaxError> {
     let ref_name = t.value.clone();
     if crate::syntax::functions::is_known_namespace(&ref_name) {
         r.advance();

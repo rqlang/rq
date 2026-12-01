@@ -1,4 +1,4 @@
-use crate::syntax::parse_result::ProtectedVariable;
+use crate::syntax::parse_result::{is_protected, ProtectedVariable};
 use crate::syntax::RqFile;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -185,12 +185,6 @@ impl VariableContext {
             .map(|v| &v.value)
     }
 
-    pub fn is_protected(&self, name: &str) -> bool {
-        self.protected_variables
-            .iter()
-            .any(|protected| protected.declaration.name == name)
-    }
-
     pub fn must_be_set_by_environment(&self, name: &str) -> bool {
         self.protected_variables
             .iter()
@@ -198,25 +192,31 @@ impl VariableContext {
     }
 
     pub fn protection_error(&self) -> Option<String> {
-        let layers: [(&str, &Vec<Variable>); 4] = [
+        let layers: [(&str, &Vec<Variable>); 2] = [
             (
                 "set by a secret (.env file or RQ__ environment variable)",
                 &self.secret_variables,
             ),
-            ("redefined inside an endpoint", &self.endpoint_variables),
-            ("declared with 'required'", &self.request_variables),
             ("overridden at run time", &self.cli_variables),
         ];
         layers.into_iter().find_map(|(violation, variables)| {
             variables
                 .iter()
-                .find(|variable| self.is_protected(&variable.name))
+                .find(|variable| is_protected(&self.protected_variables, &variable.name))
                 .map(|variable| {
                     format!(
                         "Variable '{}' is protected and cannot be {violation}",
                         variable.name
                     )
                 })
+        })
+    }
+
+    pub fn protected_secret(&self) -> Option<&ProtectedVariable> {
+        self.protected_variables.iter().find(|protected| {
+            self.secret_variables
+                .iter()
+                .any(|secret| secret.name == protected.declaration.name)
         })
     }
 
@@ -352,26 +352,6 @@ mod tests {
         assert_eq!(
             target.as_deref(),
             Some("Variable 'host' is protected and cannot be set by a secret (.env file or RQ__ environment variable)")
-        );
-    }
-
-    #[test]
-    fn an_endpoint_cannot_redefine_a_protected_variable() {
-        let target =
-            protection_error_with(VariableContext::builder().endpoint_variables(host("endpoint")));
-        assert_eq!(
-            target.as_deref(),
-            Some("Variable 'host' is protected and cannot be redefined inside an endpoint")
-        );
-    }
-
-    #[test]
-    fn a_request_cannot_require_a_protected_variable() {
-        let target =
-            protection_error_with(VariableContext::builder().request_variables(host("request")));
-        assert_eq!(
-            target.as_deref(),
-            Some("Variable 'host' is protected and cannot be declared with 'required'")
         );
     }
 

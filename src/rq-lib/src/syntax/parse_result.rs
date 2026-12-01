@@ -113,6 +113,12 @@ pub struct ProtectedVariable {
     pub has_value: bool,
 }
 
+pub fn is_protected(protected: &[ProtectedVariable], name: &str) -> bool {
+    protected
+        .iter()
+        .any(|variable| variable.declaration.name == name)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct RequestScope {
     pub source_path: String,

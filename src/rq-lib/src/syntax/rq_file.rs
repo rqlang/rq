@@ -1,9 +1,10 @@
 use super::{
+    analysis::{analyze, protection_errors},
     error::SyntaxError,
     fs::Fs,
     parse_result::{
-        EndpointDefinition, ParseResult, ProtectedVariable, RequestScope, RequestWithVariables,
-        VariableDeclaration,
+        is_protected, EndpointDefinition, ParseResult, ProtectedVariable, RequestScope,
+        RequestWithVariables, VariableDeclaration,
     },
     token::Token,
     ui_color::UiColor,
@@ -41,8 +42,16 @@ impl RqFile {
             e.file_path = Some(path.to_string_lossy().to_string());
             e
         })?;
-        let parse_result = crate::syntax::analysis::analyze(&tokens, path.clone(), content, fs)?;
-        Ok(Self::from_parse_result(path, parse_result))
+        let parse_result = analyze(&tokens, path.clone(), content, fs)?;
+        let rq_file = Self::from_parse_result(path, parse_result);
+        match protection_errors(&rq_file).into_iter().next() {
+            Some(error) => Err(Box::new(error)),
+            None => Ok(rq_file),
+        }
+    }
+
+    pub fn is_protected(&self, name: &str) -> bool {
+        is_protected(&self.protected_variables, name)
     }
 
     pub fn from_content_lenient(path: PathBuf, content: &str, fs: &dyn Fs) -> Self {

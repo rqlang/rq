@@ -462,8 +462,8 @@ function fixSpacing(trimmed: string): string {
     }
 
     let result = trimmed
-        .replace(/\b(import|let|rq|ep|auth|env)\s{2,}/g, '$1 ')
-        .replace(/^(let\s+\w+)\s*=\s*/, '$1 = ')
+        .replace(/\b(import|protected|let|rq|ep|auth|env)\s{2,}/g, '$1 ')
+        .replace(/^((?:protected\s+)?let\s+\w+)\s*=\s*/, '$1 = ')
         .replace(/\b(rq|ep|auth)\s+([^\s(]+)\s*\(/g, '$1 $2(')
         .replace(/\s+;/g, ';')
         .replace(/([^$\s])\s*\{$/g, '$1 {')

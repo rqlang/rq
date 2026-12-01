@@ -6,7 +6,7 @@ const EP_DEF_PATTERN = /^\s*ep\s+([a-zA-Z_][a-zA-Z0-9_-]*)/;
 const RQ_STATEMENT_PATTERN = /^\s*rq\s+([a-zA-Z_][a-zA-Z0-9_-]*)\s*\(/;
 const VAR_NAME_PATTERN = /[a-zA-Z_][a-zA-Z0-9_-]*/;
 const VALID_NAME_PATTERN = /^[a-zA-Z_][a-zA-Z0-9_-]*$/;
-const KEYWORDS = new Set(['let', 'rq', 'ep', 'env', 'auth', 'import']);
+const KEYWORDS = new Set(['let', 'protected', 'rq', 'ep', 'env', 'auth', 'import']);
 
 type SymbolKind = 'ep' | 'var' | 'rq';
 

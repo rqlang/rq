@@ -58,9 +58,10 @@
       "include": "#variable-assignment"
     },
     {
-      "match": "^\\s*(let)\\b",
+      "match": "^\\s*(?:(protected)\\s+)?(let)\\b",
       "captures": {
-        "1": { "name": "storage.type.rq" }
+        "1": { "name": "storage.modifier.rq" },
+        "2": { "name": "storage.type.rq" }
       }
     },
     {
@@ -122,12 +123,15 @@
       "patterns": [
         {
           "name": "meta.variable.assignment.rq",
-          "begin": "^\\s*(let)\\s+([a-zA-Z_][a-zA-Z0-9_-]*)\\s*=",
+          "begin": "^\\s*(?:(protected)\\s+)?(let)\\s+([a-zA-Z_][a-zA-Z0-9_-]*)\\s*=",
           "beginCaptures": {
             "1": {
-              "name": "storage.type.rq"
+              "name": "storage.modifier.rq"
             },
             "2": {
+              "name": "storage.type.rq"
+            },
+            "3": {
               "name": "variable.other.declaration.rq"
             }
           },

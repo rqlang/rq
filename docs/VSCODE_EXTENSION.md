@@ -335,7 +335,7 @@ The same setting also turns on the rq library trace, shown with an `[rq]` prefix
 
 To view the output: **View → Output**, then select **RQ** from the dropdown.
 
-The `Authorization` header is masked and secrets are logged by name only, but other header values and request bodies are written as sent. Disable `rq.debugLogging` when not actively debugging.
+The extension's request trace masks only the `Authorization` header: other headers, request bodies and the variables entered for a run are written as sent, so a secret that ends up in one of them, such as an `X-Api-Key` header, appears in full. Disable `rq.debugLogging` when not actively debugging, and do not share its output.
 
 ## Settings
 

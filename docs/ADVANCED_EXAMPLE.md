@@ -797,7 +797,7 @@ Search is slower than the rest, so give it more room in `widgets.rq`:
   rq search_by_name("/search?name={{widget_name}}");
 ```
 
-Every request now gives up after 10 seconds, except `widgets.search_by_name`, whose own `[timeout(30)]` overrides the inherited one. A request that runs out of time fails with a timeout error instead of a response; `rq request show` prints the timeout each request ends up with.
+Every request now gives up after 10 seconds, except `widgets.search_by_name`, whose own `[timeout(30)]` overrides the inherited one. A request that runs out of time fails with a timeout error instead of a response; `rq request show -n users.list -e remote` prints `timeout: 10`.
 
 See [`timeout` attribute](LANGUAGE_DEFINITION.md#timeout-attribute) and [Attributes inside endpoints](LANGUAGE_DEFINITION.md#attributes-inside-endpoints).
 
@@ -892,7 +892,7 @@ The same rules run everywhere you work:
 - **VS Code** — findings appear as warnings in the Problems panel as you type, with quick fixes (see [Idiom linting](VSCODE_EXTENSION.md#idiom-linting)).
 - **MCP server** — the `lint_rq` tool lets an assistant lint every draft it writes.
 
-The rules look across files too. Run `rq check` on the single file of Step 13 and you get `duplicated_ep_base` — the two endpoints repeat their base URL and auth — and `multiple_endpoints_per_file`: the templated endpoint of Step 14 and the split of Step 15 are exactly what they ask for.
+The rules look across files too. Run `rq check -e remote` on the single file of Step 13 and you get `duplicated_ep_base` — the two endpoints repeat their base URL and auth — and `multiple_endpoints_per_file`: the templated endpoint of Step 14 and the split of Step 15 are exactly what they ask for.
 
 When you keep a construct on purpose, silence that one finding with a `// rq-lint-ignore <rule>` comment (see [Suppressing lint findings](LANGUAGE_DEFINITION.md#suppressing-lint-findings)). [Lint Rules](LINT_RULES.md) lists every rule.
 

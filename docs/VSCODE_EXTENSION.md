@@ -55,7 +55,7 @@ Parse and semantic errors have no quick fixes.
 Suggestions follow the context of the cursor:
 
 - **Templates** for new statements: `rq …`, `ep …`, `ep crud`, `env …`, and one `auth` template per auth type, with its required fields.
-- **Attributes**: the attribute names valid on the statement below (`method`, `timeout`, `auth`, `required`, `doc.description`, `confirm`, `output`, `ui.view` on requests and endpoints; `confirm` and `ui.color` on environments), then their values: HTTP methods inside `method(...)`, declared auth providers inside `auth("...")`, palette colors inside `ui.color(...)`.
+- **Attributes**: the attribute names valid on the statement below (`method`, `timeout`, `auth`, `required`, `doc.description`, `confirm`, `output` and `ui.view` on requests; `timeout`, `auth`, `doc.description`, `confirm` and `output` on endpoints; `confirm` and `ui.color` on environments), then their values: HTTP methods inside `method(...)`, declared auth providers inside `auth("...")`, palette colors inside `ui.color(...)`.
 - **Parameters**: named parameters of `rq` (`url`, `headers`, `body`) and `ep` (`url`, `headers`, `qs`).
 - **Values**: variables already declared in the file, its imports and the selected environment; `${` and `$[` for JSON bodies and header dictionaries; common HTTP header names inside `$[...]`.
 - **Built-in functions**: `random.guid`, `datetime.now`, `io.read_file` and `io.read_json`.
@@ -160,7 +160,7 @@ If a request declares one or more `[required(var_name)]` attributes (see [Langua
 
 ### Requests that need confirmation
 
-A request marked `[confirm]` — on the request, its endpoint or the selected environment (see [`confirm` attribute](LANGUAGE_DEFINITION.md#confirm-attribute)) — opens a modal dialog such as *Run DELETE https://api.example.com/users/1 against the 'production' environment?* before it is sent. Only **Run** sends it; closing the dialog cancels the run. It asks every time, **Run again** included. Unmarked requests run without asking, whatever their method.
+A request marked `[confirm]` — on the request, its endpoint or the selected environment (see [`confirm` attribute](LANGUAGE_DEFINITION.md#confirm-attribute)) — opens a modal dialog such as *Run DELETE https://api.example.com/users/1 against the 'production' environment?* before it is sent. Only **Run** sends it; closing the dialog cancels the run. It asks every time, **Run Again** included. Unmarked requests run without asking, whatever their method.
 
 ### Cancelling a running request
 
@@ -203,7 +203,7 @@ The `rq.results.tabMode` setting chooses which tab a result opens in:
 | `perRequest` | Each request gets its own tab, named `RQ: <request>`; running it again reuses that tab. Requests with the same name in different files get separate tabs. |
 | `perExecution` | Every run from the explorer opens a new tab, named `RQ: <request> (<time>)`, so earlier results stay open. |
 
-In every mode, **Run again** and **Copy** act on the request and body shown in the tab they are clicked in, and **Run again** refreshes that same tab. **Run again** keeps the variables entered for that request but uses the environment selected in the explorer now, not the one of the original run. A change to the setting applies from the next run.
+In every mode, **Run Again** and **Copy** act on the request and body shown in the tab they are clicked in, and **Run Again** refreshes that same tab. **Run Again** keeps the variables entered for that request but uses the environment selected in the explorer now, not the one of the original run. A change to the setting applies from the next run.
 
 ### Binary and saved bodies
 

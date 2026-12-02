@@ -167,9 +167,11 @@ export async function sendRequest(scope: RequestScope, options: ExecuteRequestOp
 
     const headers = toNodeHeaders(prepared.headers);
     const body = prepared.body ?? undefined;
+    await wasmCall('log_sent_request', [prepared.method, prepared.url, JSON.stringify(Object.entries(joinHeaderValues(headers))), body]);
     const startTime = Date.now();
     const response = await nodeHttpRequest(prepared.url, prepared.method, headers, body, prepared.timeout_ms ?? undefined, options.cancellation, options.maxResponseLength);
     const elapsed = Date.now() - startTime;
+    await wasmCall('log_received_response', [response.status, JSON.stringify(response.headers), elapsed]);
     const routed = await routeBody(response, prepared, options);
 
     return {

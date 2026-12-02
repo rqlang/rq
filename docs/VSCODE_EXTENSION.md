@@ -329,13 +329,11 @@ These flows are designed to work hand in hand with the language-level auth confi
 
 Enable `rq.debugLogging` in VS Code settings (**Code → Settings → Settings**, search for `rq debug`) to write detailed request and authentication traces to the **RQ** output channel.
 
-With debug logging on, the output channel shows the headers and body sent with each request, the response headers, and step-by-step auth flow events. This is the fastest way to diagnose auth misconfigurations, unexpected token errors, and scope issues.
-
-The same setting also turns on the rq library trace, shown with an `[rq]` prefix: the files parsed for each operation, the environments and secret sources used (secrets by name only), where each variable comes from, and OAuth2 token requests. It is the same trace the CLI prints with `-d`, and it changes as soon as the setting is toggled, without reloading the window.
+With debug logging on, the output channel shows step-by-step auth flow events and the rq library trace, shown with an `[rq]` prefix: the files parsed for each operation, the environments and secret sources used (secrets by name only), where each variable comes from, OAuth2 token requests, each request sent with its headers and body, and the status and headers of each response. It is the same trace the CLI prints with `-d`, and it changes as soon as the setting is toggled, without reloading the window. This is the fastest way to diagnose auth misconfigurations, unexpected token errors, and scope issues.
 
 To view the output: **View → Output**, then select **RQ** from the dropdown.
 
-The extension's request trace masks only the `Authorization` header: other headers, request bodies and the variables entered for a run are written as sent, so a secret that ends up in one of them, such as an `X-Api-Key` header, appears in full. Disable `rq.debugLogging` when not actively debugging, and do not share its output.
+The trace masks values as the CLI does: a header whose name contains `authorization`, `cookie`, `token`, `secret`, `key` or `password` is shown as `***`, and so are bearer tokens and JSON fields such as `password` or `access_token`. A secret anywhere else, such as a header named `X-Signature`, is written in full: disable `rq.debugLogging` when not actively debugging, and review its output before sharing it.
 
 ## Settings
 

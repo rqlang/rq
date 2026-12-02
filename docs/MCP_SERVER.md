@@ -60,6 +60,18 @@ Claude Desktop, Cursor, Windsurf, Gemini CLI and other clients configured throug
 }
 ```
 
+Each client documents where that file lives: [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/), [Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+### Scope, versions and updates
+
+**Scope.** A plugin is installed for you in every project (user scope, the default of `claude plugin install`), for everyone working in the repository (`--scope project`, written to the committed `.claude/settings.json`) or for you in that repository only (`--scope local`); see [Choose an install scope](https://code.claude.com/docs/en/discover-plugins#choose-an-install-scope). `claude mcp add` works the other way round: by default it adds the server to the folder it ran in only, and `--scope project` or `--scope user` widen that; see [MCP installation scopes](https://code.claude.com/docs/en/mcp#mcp-installation-scopes).
+
+**Which version runs.** The plugin pins `@rqlang/mcp` to the release it was published with. A bare `npx -y @rqlang/mcp` runs a copy already installed globally or in the npm cache, if there is one, rather than the newest on npm: write `@rqlang/mcp@x.y.z` to run a specific release.
+
+**Updating.** A new rq release reaches the plugin when its marketplace is updated: run `/plugin marketplace update rqlang`, or turn on auto-update for the `rqlang` marketplace in the **Marketplaces** tab of `/plugin`, since Claude Code leaves it off for third-party marketplaces ([Discover plugins](https://code.claude.com/docs/en/discover-plugins)). The `npx` setup runs a new release once you pin its version; unpinned, it keeps the copy it already found.
+
+**Removing.** Remove the plugin with `/plugin uninstall` or `claude plugin uninstall rqlang@rqlang`, and a server added by hand with `claude mcp remove rq --scope <scope>`, naming the scope it was added with. Do not run the plugin and a hand-added `rq` server in the same folder: both expose the same tools.
+
 ## How it runs
 
 The server is JavaScript running the WebAssembly build of rq — the same parser, analyzer and linter the CLI uses. There is no native binary and no platform-specific download. In VS Code it runs on the Node.js the editor ships with; elsewhere, on the Node.js that `npx` finds.

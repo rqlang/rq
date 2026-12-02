@@ -52,7 +52,7 @@ In Claude Code, install the plugin, which adds the server and the skills that te
 /plugin install rqlang --marketplace rqlang/claude-plugin
 ```
 
-Every other client launches the server with `npx -y @rqlang/mcp`. [Setup](MCP_SERVER.md#setup) shows where that command goes in Codex, Claude Desktop, Cursor, Windsurf, Gemini CLI and others.
+Every other client launches the server with `npx -y @rqlang/mcp`. [Setup](MCP_SERVER.md#setup) shows where that command goes in Codex, Claude Desktop, Cursor, Windsurf, Gemini CLI and others, and [Scope, versions and updates](MCP_SERVER.md#scope-versions-and-updates) explains where each setup applies, which release it runs, and how to update or remove it.
 
 ## CLI
 

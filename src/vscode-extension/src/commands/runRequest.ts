@@ -340,8 +340,8 @@ export class RequestRunner {
     }
 
     private async handleSuccessfulExecution(execution: ActiveExecution, result: rqClient.ExecuteRequestResult) {
-        const { requestName, variables } = execution.run.executionContext;
-        this.logOutput(`Request: ${requestName}`, result.results[0], variables);
+        const { requestName } = execution.run.executionContext;
+        this.logOutput(`Request: ${requestName}`, result.results[0]);
 
         if (result.stderr) {
             this.logger.log(`STDERR output:\n${result.stderr}`);
@@ -399,14 +399,13 @@ export class RequestRunner {
     }
 
     private async handleFailedExecution(execution: ActiveExecution, result: rqClient.ExecuteRequestResult) {
-        const { requestName, variables } = execution.run.executionContext;
+        const { requestName } = execution.run.executionContext;
         const fullError = result.stderr
             ? this.cleanErrorMessage(result.stderr)
             : `No results returned for request: ${requestName}`;
 
         this.logger.log(`\n${'='.repeat(80)}`);
         this.logger.log(`Request Failed: ${requestName}`);
-        if (variables) { this.logger.debug(`Variables: ${JSON.stringify(variables)}`); }
         this.logger.log(`Time: ${new Date().toISOString()}`);
         this.logger.log(`${'='.repeat(80)}`);
         this.logger.log(fullError);
@@ -441,24 +440,13 @@ export class RequestRunner {
         }
     }
 
-    private logOutput(title: string, result: rqClient.RequestExecutionResult, variables?: Record<string, string>) {
+    private logOutput(title: string, result: rqClient.RequestExecutionResult) {
         this.logger.log(`\n${'='.repeat(80)}`);
         this.logger.log(title);
-        if (variables) { this.logger.debug(`Variables: ${JSON.stringify(variables)}`); }
         this.logger.log(`Time: ${new Date().toISOString()}`);
         this.logger.log(`${'='.repeat(80)}`);
         this.logger.log(`${result.method} ${result.url} → ${result.status} (${result.elapsed_ms}ms)`);
         if (result.output_skipped) { this.logger.log(`Body not written to ${result.output_skipped.path}: ${result.output_skipped.reason}`); }
-        this.logger.debug(`\nRequest Headers:`);
-        for (const [key, value] of Object.entries(result.request_headers)) {
-            const display = key.toLowerCase() === 'authorization' ? Logger.redactAuthValue(value) : value;
-            this.logger.debug(`  ${key}: ${display}`);
-        }
-        if (result.request_body) { this.logger.debug(`\nRequest Body:\n${result.request_body}`); }
-        this.logger.debug(`\nResponse Headers:`);
-        for (const [key, value] of Object.entries(result.response_headers)) {
-            this.logger.debug(`  ${key}: ${value}`);
-        }
         this.logger.log(`${'='.repeat(80)}\n`);
     }
 

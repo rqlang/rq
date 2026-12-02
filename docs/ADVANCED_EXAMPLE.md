@@ -110,7 +110,7 @@ rq get_users("{{base_url}}/users");
 rq get_user("{{base_url}}/users/{{user_id}}");
 ```
 
-`[required(user_id)]` says the value must be supplied when the request runs. In VS Code the extension prompts you for `user_id` before firing; on the CLI you pass it with `--var user_id=42`. Leave it out and rq stops with a clear error instead of sending a broken URL.
+`[required(user_id)]` says the value must be supplied when the request runs. In VS Code the extension prompts you for `user_id` before firing; on the CLI you pass it with `-v user_id=42`. Leave it out and rq stops with a clear error instead of sending a broken URL.
 
 Note the attribute lives only on `get_user` — `get_users` never touches `user_id`, so it runs untouched.
 
@@ -207,7 +207,7 @@ How each request gets its method:
 
 And how the body works:
 
-- `${ ... }` is a **JSON body literal**. When rq sees one it also adds an `Accept: application/json` header for you.
+- `${ ... }` is a **JSON body literal**. rq sends it with `Content-Type: application/json` for you.
 - **Interpolation works inside the body** — `"{{user_id}}"` is filled in at run time, just like in a URL. Note it only resolves inside *string* values, which is why `id` is quoted.
 - `post` and `upsert` pass the body by name (`body: user_body`); `upsert` still takes the id positionally for its path, so it carries both.
 - Because `user_body` references `{{user_id}}`, `post` needs that value too — so it picks up `[required(user_id)]`. Any request that touches the body inherits its variables.
@@ -264,7 +264,7 @@ A few things worth knowing:
 
 - **The path is relative to the `.rq` file**, not your shell's working directory — so `"user.json"` lives right beside the request file.
 - **Interpolation still runs on the contents.** Notice `user.json` contains `{{user_id}}` — rq reads the file, then resolves the variables inside it, so every run stamps in the current `user_id` exactly like the inline version did.
-- **You lose the automatic JSON header.** A `${ ... }` literal tells rq the body is JSON and adds `Accept: application/json` for you; a file read is just a string, so if your API needs it, set the header yourself — e.g. `headers: $["Content-Type": "application/json"]` on `post` and `upsert`.
+- **The JSON header comes along.** `io.read_json` returns a JSON value, so rq sends `Content-Type: application/json` exactly as it does for a `${ ... }` literal. `io.read_file` returns plain text and sends no `Content-Type`: if your API needs one, set it yourself — e.g. `headers: $["Content-Type": "application/json"]`.
 
 Only `user_body` changed — every request still says `body: user_body`, none the wiser that the bytes now come from disk.
 
@@ -603,9 +603,302 @@ Both files see `api`, `token_auth`, and the environments as if they were declare
 
 See [Imports](LANGUAGE_DEFINITION.md#imports) for path resolution and nesting rules.
 
+## Step 16 — Describe what each request is for
+
+A request's name says *what* it calls, not *why* you would. `[doc.description(...)]` adds that in plain words, on requests and on endpoints:
+
+```
+// users.rq
+import "shared";
+
+let user_body = io.read_json("user.json");
+
+[doc.description("Users of the platform")]
+ep users<api>("/users", headers: $["X-Client": "rq-advanced-example"]) {
+  [doc.description("List every user")]
+  rq list();
+
+  [doc.description("Get one user by id")]
+  [required(user_id)]
+  rq get(user_id);
+
+  [doc.description("Create a user from user.json")]
+  [required(user_id)]
+  rq post(body: user_body);
+
+  [doc.description("Create or replace a user from user.json")]
+  [method(PUT)]
+  [required(user_id)]
+  rq upsert(user_id, body: user_body);
+
+  [doc.description("Delete a user for good")]
+  [required(user_id)]
+  rq delete(user_id);
+}
+```
+
+```
+// widgets.rq
+import "shared";
+
+[doc.description("Widgets in the catalog")]
+ep widgets<api>("/widgets") {
+  [doc.description("List every widget")]
+  rq list();
+
+  [doc.description("Get one widget by id")]
+  [required(widget_id)]
+  rq get(widget_id);
+
+  [doc.description("Find widgets whose name matches")]
+  [required(widget_name)]
+  rq search_by_name("/search?name={{widget_name}}");
+}
+```
+
+A description never changes what a request sends — it is there for whoever reads the suite next:
+
+- `rq request show` prints it, and the Request Explorer shows it in the tooltip of each request and endpoint.
+- The MCP server's `list_requests` returns it, so an assistant asked *"remove user 42"* can find `users.delete` from your words rather than guess from the name.
+- The text is taken literally: `{{...}}` inside it is not interpolated.
+- Each statement describes itself: a request does not inherit its endpoint's description.
+
+See [`doc.description` attribute](LANGUAGE_DEFINITION.md#docdescription-attribute) for the rules.
+
+## Step 17 — Ask before risky requests
+
+Some requests should never go out by accident: deleting a user, or anything at all against production. `[confirm]` marks them, and every tool that runs requests asks before sending one.
+
+Add a `production` environment marked `[confirm]` to `shared.rq`:
+
+```
+// shared.rq
+auth token_auth(auth_type.bearer) {
+  token: "{{api_token}}",
+}
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env remote {
+  base_url: "https://httpbin.org/anything",
+}
+
+[confirm]
+env production {
+  base_url: "https://httpbin.org/anything/production",
+}
+
+[auth("token_auth")]
+ep api(url: "{{base_url}}", qs: "version=1");
+```
+
+Give it its token in `.env`, next to the other two:
+
+```
+ENV__LOCAL__API_TOKEN=local-token-123
+ENV__REMOTE__API_TOKEN=remote-token-456
+ENV__PRODUCTION__API_TOKEN=production-token-789
+```
+
+And mark `users.delete` in `users.rq`:
+
+```
+  [doc.description("Delete a user for good")]
+  [confirm]
+  [required(user_id)]
+  rq delete(user_id);
+```
+
+`[confirm]` is written bare, with no parentheses, and goes on three kinds of statement:
+
+- **A request** — `users.delete` asks every time, whatever the environment.
+- **An environment** — with `production` selected, *every* request asks, `users.list` included.
+- **An endpoint** — put it above `ep users<api>(...)` and all its requests ask. It is inherited down the chain: an endpoint passes it to its requests, and a template to the endpoints that extend it. A request cannot opt out of a `confirm` it inherits.
+
+How each tool asks:
+
+- **CLI** — `rq request run` asks on the terminal and sends only on `y`. Without a terminal (a script, CI) it refuses with exit code `9`, unless you pass `--yes`.
+- **VS Code** — a modal dialog names the method, URL and environment before sending.
+- **MCP server** — the assistant asks you before running it. It also asks before any `POST`, `PUT`, `PATCH` or `DELETE`, marked or not.
+
+`confirm` never changes what is sent; it only decides whether someone is asked first. `rq request show -e production -n users.list` reports it as `confirmation_required: true`.
+
+See [`confirm` attribute](LANGUAGE_DEFINITION.md#confirm-attribute) for the full rules.
+
+## Step 18 — Color the production environment
+
+A confirmation catches the request you send; a color stops you from forgetting where you are. `[ui.color(...)]` marks an environment with one of `red`, `orange`, `yellow`, `green`, `blue` or `purple`:
+
+```
+// shared.rq
+auth token_auth(auth_type.bearer) {
+  token: "{{api_token}}",
+}
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env remote {
+  base_url: "https://httpbin.org/anything",
+}
+
+[confirm]
+[ui.color(red)]
+env production {
+  base_url: "https://httpbin.org/anything/production",
+}
+
+[auth("token_auth")]
+ep api(url: "{{base_url}}", qs: "version=1");
+```
+
+The color is UI metadata only: it never changes a request, and it goes on `env` statements only. Tools that show the selected environment paint it with this color — in VS Code, the **Environment** row of the Request Explorer turns red while `production` is selected (see [Environment color](VSCODE_EXTENSION.md#environment-color)). The CLI and the MCP server have no selected environment to paint, so they ignore it.
+
+See [Marking an environment with a color](LANGUAGE_DEFINITION.md#marking-an-environment-with-a-color).
+
+## Step 19 — Set a timeout
+
+A request that hangs should fail rather than wait forever. `[timeout(seconds)]` sets how long a request may take. Put it on the `api` template, and every endpoint that extends it inherits it:
+
+```
+// shared.rq
+auth token_auth(auth_type.bearer) {
+  token: "{{api_token}}",
+}
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env remote {
+  base_url: "https://httpbin.org/anything",
+}
+
+[confirm]
+[ui.color(red)]
+env production {
+  base_url: "https://httpbin.org/anything/production",
+}
+
+[auth("token_auth")]
+[timeout(10)]
+ep api(url: "{{base_url}}", qs: "version=1");
+```
+
+Search is slower than the rest, so give it more room in `widgets.rq`:
+
+```
+  [doc.description("Find widgets whose name matches")]
+  [required(widget_name)]
+  [timeout(30)]
+  rq search_by_name("/search?name={{widget_name}}");
+```
+
+Every request now gives up after 10 seconds, except `widgets.search_by_name`, whose own `[timeout(30)]` overrides the inherited one. A request that runs out of time fails with a timeout error instead of a response; `rq request show -n users.list -e remote` prints `timeout: 10`.
+
+See [`timeout` attribute](LANGUAGE_DEFINITION.md#timeout-attribute) and [Attributes inside endpoints](LANGUAGE_DEFINITION.md#attributes-inside-endpoints).
+
+## Step 20 — Generate ids and timestamps
+
+Some values should be new every time a request runs: an id to trace the call in the server's logs, or the time a record was created. Two built-in functions produce them:
+
+- `random.guid()` returns a new random UUID.
+- `datetime.now()` returns the current date and time, such as `2026-03-05T12:34:56.789+0100`; `datetime.now("yyyy-MM-dd")` takes a format.
+
+Send a fresh trace id with every request from the `api` template:
+
+```
+// shared.rq
+auth token_auth(auth_type.bearer) {
+  token: "{{api_token}}",
+}
+
+env local {
+  base_url: "http://localhost:8080",
+}
+
+env remote {
+  base_url: "https://httpbin.org/anything",
+}
+
+[confirm]
+[ui.color(red)]
+env production {
+  base_url: "https://httpbin.org/anything/production",
+}
+
+let trace_id = random.guid();
+
+[auth("token_auth")]
+[timeout(10)]
+ep api(url: "{{base_url}}", headers: $["X-Trace-Id": "{{trace_id}}"], qs: "version=1");
+```
+
+And stamp the creation time into the user body, in `users.rq`:
+
+```
+let created_at = datetime.now();
+let user_body = io.read_json("user.json");
+```
+
+```json
+{
+  "id": "{{user_id}}",
+  "name": "Ada Lovelace",
+  "email": "ada@example.com",
+  "role": "admin",
+  "created_at": "{{created_at}}"
+}
+```
+
+Each run computes the values anew, so two runs never share a trace id. The `X-Trace-Id` header of the template merges with the `X-Client` header of `users`, so user requests send both. And since `user.json` is interpolated after it is read (Step 9), `{{created_at}}` in the file picks up the `let` from `users.rq`.
+
+See [Functions](LANGUAGE_DEFINITION.md#functions) for formats and the rest of the built-ins.
+
+## Step 21 — Let the linter check your idioms
+
+Everything so far is valid rqlang, but valid is not the same as idiomatic. rq also runs a set of **lint rules** that flag constructs that work but read badly or hide a bug. Say you add a request to `widgets.rq` in a hurry:
+
+```
+  [doc.description("Widgets owned by a user")]
+  rq list_widgets_by_owner("/by-owner/{owner_id}");
+```
+
+It parses, and it even runs — but `rq check -e remote` warns twice:
+
+```
+widgets.rq:18:6: warning[duplicated_noun_in_ep]: Request `list_widgets_by_owner` inside endpoint `widgets` repeats the endpoint's noun. ...
+widgets.rq:18:39: warning[single_brace_interpolation]: `{owner_id}` uses single braces, which rqlang does not treat as interpolation. The text `{owner_id}` is sent literally, so the request silently targets the wrong URL. ...
+
+0 errors, 2 warnings found
+```
+
+The second one is a real bug: `{owner_id}` would have gone out as literal text. Follow both hints — drop the noun the endpoint already supplies, use `{{ }}`, and require the value:
+
+```
+  [doc.description("Widgets owned by a user")]
+  [required(owner_id)]
+  rq by_owner("/by-owner/{{owner_id}}");
+```
+
+`rq check -e remote` now says `No errors found`.
+
+The same rules run everywhere you work:
+
+- **CLI** — `rq check` lists the findings; `--deny-warnings` makes them fail the check, for CI. `rq request run` prints a one-line summary before it runs and never stops because of them.
+- **VS Code** — findings appear as warnings in the Problems panel as you type, with quick fixes (see [Idiom linting](VSCODE_EXTENSION.md#idiom-linting)).
+- **MCP server** — the `lint_rq` tool lets an assistant lint every draft it writes.
+
+The rules look across files too. Run `rq check -e remote` on the single file of Step 13 and you get `duplicated_ep_base` — the two endpoints repeat their base URL and auth — and `multiple_endpoints_per_file`: the templated endpoint of Step 14 and the split of Step 15 are exactly what they ask for.
+
+When you keep a construct on purpose, silence that one finding with a `// rq-lint-ignore <rule>` comment (see [Suppressing lint findings](LANGUAGE_DEFINITION.md#suppressing-lint-findings)). [Lint Rules](LINT_RULES.md) lists every rule.
+
 ## Wrapping up
 
-That's the tour. You started with a one-line request and grew it into a full API suite: variables and environments, run-time-required inputs, endpoints with shared query strings and headers, every HTTP method, JSON bodies read from files, bearer auth backed by per-environment secrets, templated endpoints that kill duplication, and a multi-file layout via imports.
+That's the tour. You started with a one-line request and grew it into a full API suite: variables and environments, run-time-required inputs, endpoints with shared query strings and headers, every HTTP method, JSON bodies read from files, bearer auth backed by per-environment secrets, templated endpoints that kill duplication, and a multi-file layout via imports. Then you made it safe to share: descriptions that say what each request is for, confirmations and a color on production, timeouts, generated ids and timestamps, and a linter that keeps it idiomatic.
 
 For the complete reference on any of these, see the [Language Definition](LANGUAGE_DEFINITION.md).
 

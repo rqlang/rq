@@ -81,7 +81,12 @@ impl RqClient {
             confirm(&prepared)?;
         }
         let authorized = Self::authorize(prepared).await?;
-        Self::log_request(&authorized.request);
+        Self::log_sent_request(
+            authorized.request.method.as_str(),
+            &authorized.request.url,
+            &authorized.request.headers,
+            authorized.request.body.as_deref(),
+        );
         let output = authorized.output.clone();
 
         let start_time = Instant::now();
@@ -90,7 +95,7 @@ impl RqClient {
             .execute(&authorized.request, authorized.timeout)
             .await?;
         let elapsed = start_time.elapsed();
-        Self::log_response(&response, elapsed.as_millis());
+        Self::log_received_response(response.status, &response.headers, elapsed.as_millis());
 
         let request = authorized.request;
         let routed = ResponseBody::route(
@@ -788,6 +793,48 @@ impl RqClient {
             diagnostics.len()
         ));
         Ok(diagnostics)
+    }
+
+    pub fn log_sent_request(
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<&str>,
+    ) {
+        if !Logger::is_debug_enabled() {
+            return;
+        }
+        Logger::debug(&format!("> {method} {url}"));
+        for (name, value) in headers {
+            Logger::debug(&format!(
+                "> {name}: {}",
+                Logger::mask_header_value(name, value)
+            ));
+        }
+        if let Some(body) = body {
+            Logger::debug(">");
+            Logger::debug(&format!("> {body}"));
+        }
+    }
+
+    pub fn log_received_response(status: u16, headers: &HashMap<String, String>, elapsed_ms: u128) {
+        if !Logger::is_debug_enabled() {
+            return;
+        }
+        let reason = reqwest::StatusCode::from_u16(status)
+            .ok()
+            .and_then(|status| status.canonical_reason())
+            .map(|reason| format!(" {reason}"))
+            .unwrap_or_default();
+        Logger::debug(&format!("< {status}{reason} ({elapsed_ms} ms)"));
+        let mut headers: Vec<_> = headers.iter().collect();
+        headers.sort();
+        for (name, value) in headers {
+            Logger::debug(&format!(
+                "< {name}: {}",
+                Logger::mask_header_value(name, value)
+            ));
+        }
     }
 
     fn load_rq_file(&self, path: &Path) -> Result<RqFile, RqError> {
@@ -2317,43 +2364,6 @@ impl RqClient {
             name: name.to_string(),
             value: VariableValue::String(value.to_string()),
         })
-    }
-
-    fn log_request(request: &Request) {
-        if !Logger::is_debug_enabled() {
-            return;
-        }
-        Logger::debug(&format!("> {} {}", request.method.as_str(), request.url));
-        for (name, value) in &request.headers {
-            Logger::debug(&format!(
-                "> {name}: {}",
-                Logger::mask_header_value(name, value)
-            ));
-        }
-        if let Some(body) = &request.body {
-            Logger::debug(">");
-            Logger::debug(&format!("> {body}"));
-        }
-    }
-
-    fn log_response(response: &crate::http::HttpResponse, elapsed_ms: u128) {
-        if !Logger::is_debug_enabled() {
-            return;
-        }
-        let reason = reqwest::StatusCode::from_u16(response.status)
-            .ok()
-            .and_then(|status| status.canonical_reason())
-            .map(|reason| format!(" {reason}"))
-            .unwrap_or_default();
-        Logger::debug(&format!("< {}{reason} ({elapsed_ms} ms)", response.status));
-        let mut headers: Vec<_> = response.headers.iter().collect();
-        headers.sort();
-        for (name, value) in headers {
-            Logger::debug(&format!(
-                "< {name}: {}",
-                Logger::mask_header_value(name, value)
-            ));
-        }
     }
 
     fn collect_import_closure(&self, source_path: &Path) -> Vec<PathBuf> {

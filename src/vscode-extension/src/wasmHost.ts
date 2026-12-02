@@ -24,7 +24,9 @@ type WasmMethod =
     | 'prepare_request'
     | 'check_overrides'
     | 'route_response_body'
-    | 'set_debug_logging';
+    | 'set_debug_logging'
+    | 'log_sent_request'
+    | 'log_received_response';
 
 interface PendingCall {
     resolve: (value: string) => void;

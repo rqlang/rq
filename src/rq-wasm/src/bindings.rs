@@ -693,6 +693,31 @@ pub fn take_debug_logs() -> String {
         .unwrap_or_default()
 }
 
+#[wasm_bindgen]
+pub fn log_sent_request(
+    method: &str,
+    url: &str,
+    headers_json: &str,
+    body: Option<String>,
+) -> Result<(), JsError> {
+    let headers: Vec<(String, String)> = serde_json::from_str(headers_json)
+        .map_err(|e| JsError::new(&format!("Invalid headers: {e}")))?;
+    RqClient::log_sent_request(method, url, &headers, body.as_deref());
+    Ok(())
+}
+
+#[wasm_bindgen]
+pub fn log_received_response(
+    status: u16,
+    headers_json: &str,
+    elapsed_ms: f64,
+) -> Result<(), JsError> {
+    let headers: HashMap<String, String> = serde_json::from_str(headers_json)
+        .map_err(|e| JsError::new(&format!("Invalid headers: {e}")))?;
+    RqClient::log_received_response(status, &headers, elapsed_ms.max(0.0) as u128);
+    Ok(())
+}
+
 #[derive(Serialize)]
 struct AuthFieldEntry {
     name: &'static str,

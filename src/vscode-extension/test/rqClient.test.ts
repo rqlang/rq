@@ -10,6 +10,8 @@ const mockListAuth = jest.fn();
 const mockAuthFields = jest.fn();
 const mockGetRequestDetails = jest.fn();
 const mockRouteResponseBody = jest.fn();
+const mockLogSentRequest = jest.fn();
+const mockLogReceivedResponse = jest.fn();
 
 jest.mock('../src/wasm/rq_wasm', () => ({
     prepare_request: mockPrepareRequest,
@@ -21,6 +23,8 @@ jest.mock('../src/wasm/rq_wasm', () => ({
     auth_fields: mockAuthFields,
     get_request_details: mockGetRequestDetails,
     route_response_body: mockRouteResponseBody,
+    log_sent_request: mockLogSentRequest,
+    log_received_response: mockLogReceivedResponse,
 }), { virtual: true });
 
 const mockBuildSecretsMap = jest.fn(async () => JSON.stringify({ env_file: null, os_vars: [] }));
@@ -334,6 +338,30 @@ describe('executeRequest', () => {
                 'x-custom': 'yes',
                 'content-length': '15',
             });
+        });
+
+        test('hands the sent request to rq-lib for its debug trace', async () => {
+            mockPrepareRequest.mockReturnValue(prepared({
+                method: 'POST',
+                body: '{"key":"value"}',
+                headers: [['x-api-key', 'abc123']],
+            }));
+            makeHttpsMock();
+
+            await executeRequest({ requestName: 'test-req', sourceDirectory: '/tmp/project' });
+
+            const [method, , headersJson, body] = mockLogSentRequest.mock.calls[0];
+            expect([method, JSON.parse(headersJson), body]).toEqual(['POST', [['x-api-key', 'abc123']], '{"key":"value"}']);
+        });
+
+        test('hands the received response to rq-lib for its debug trace', async () => {
+            mockPrepareRequest.mockReturnValue(prepared());
+            makeHttpsMock();
+
+            await executeRequest({ requestName: 'test-req', sourceDirectory: '/tmp/project' });
+
+            const [status, headersJson] = mockLogReceivedResponse.mock.calls[0];
+            expect([status, JSON.parse(headersJson)]).toEqual([200, { 'content-type': 'application/json' }]);
         });
 
         test('sends every value of a repeated header', async () => {

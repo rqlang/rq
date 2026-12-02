@@ -19,13 +19,4 @@ export class Logger {
         if (!this.debugEnabled) { return; }
         this.outputChannel.appendLine(message);
     }
-
-    static redactAuthValue(value: string): string {
-        const spaceIdx = value.indexOf(' ');
-        if (spaceIdx !== -1) {
-            const scheme = value.slice(0, spaceIdx);
-            return `${scheme} [REDACTED]`;
-        }
-        return '[REDACTED]';
-    }
 }

@@ -60,6 +60,18 @@ Claude Desktop, Cursor, Windsurf, Gemini CLI and other clients configured throug
 }
 ```
 
+Each client documents where that file lives: [Claude Desktop](https://modelcontextprotocol.io/docs/develop/connect-local-servers), [Gemini CLI](https://geminicli.com/docs/tools/mcp-server/). Codex keeps its servers in `~/.codex/config.toml` instead, which `codex mcp add` writes for you; see [Model Context Protocol](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+### Scope, versions and updates
+
+**Scope.** A plugin is installed for you in every project (user scope, the default of `claude plugin install`), for everyone working in the repository (`--scope project`, which commits the setting to `.claude/settings.json`; each collaborator still installs the plugin once in their own clone) or for you in that repository only (`--scope local`), as in `claude plugin install rqlang --marketplace rqlang/claude-plugin --scope project`; see [Choose an install scope](https://code.claude.com/docs/en/plugins/install#choose-an-install-scope). `claude mcp add` works the other way round: by default it adds the server to the folder it ran in only, and `--scope project` or `--scope user` widen that; see [MCP installation scopes](https://code.claude.com/docs/en/mcp#mcp-installation-scopes).
+
+**Which version runs.** The plugin pins `@rqlang/mcp` to the release it was published with. A bare `npx -y @rqlang/mcp` checks npm on each start and runs the newest release, unless `@rqlang/mcp` is installed globally or in a `node_modules` of the folder, in which case it runs that copy. Write `@rqlang/mcp@x.y.z` to stay on one release; it then never moves until you change the version.
+
+**Updating.** A new rq release reaches the plugin when the plugin is updated: run `claude plugin update rqlang@rqlang`, select **Update now** on the plugin in the **Installed** tab of `/plugin`, or turn on auto-update for the `rqlang` marketplace in its **Marketplaces** tab, since Claude Code leaves it off for third-party marketplaces. `/plugin marketplace update rqlang` only refreshes the listing. A session already open picks the update up after `/reload-plugins`; see [Install plugins](https://code.claude.com/docs/en/plugins/install).
+
+**Removing.** Remove the plugin with `claude plugin uninstall rqlang@rqlang`, adding the `--scope` it was installed with when that was not user scope, and a server added by hand with `claude mcp remove rq --scope <scope>`, `codex mcp remove rq`, or by deleting the `rq` entry from the client's JSON file. Do not enable the plugin and a hand-added `rq` server where both apply, such as either of them at user scope: both expose the same tools, so the assistant gets every tool twice.
+
 ## How it runs
 
 The server is JavaScript running the WebAssembly build of rq — the same parser, analyzer and linter the CLI uses. There is no native binary and no platform-specific download. In VS Code it runs on the Node.js the editor ships with; elsewhere, on the Node.js that `npx` finds.

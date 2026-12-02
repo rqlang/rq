@@ -149,8 +149,8 @@ rq mixed_params("http://localhost:8080/mixed", headers: $[
 
 ### 3.3 Body types
 
-- **JSON object literal** introduced with `${...}`. When detected as JSON, an `Accept: application/json` header is auto-added if not already present.
-- **Plain string literal** — sent as-is (typically `text/plain`).
+- **JSON object literal** introduced with `${...}`. It is sent with a `Content-Type: application/json` header unless the request already sets `Content-Type`.
+- **Plain string literal** — sent as-is, with no `Content-Type` unless the request sets one.
 
 ## 4. Variables
 
@@ -221,7 +221,7 @@ let payload = ${"greeting": "hello", "value": 123};
 rq send_json("http://localhost:8080/post-obj", $[], payload);
 ```
 
-When a `${...}` body is used, `Accept: application/json` is auto-added if not already present.
+When a `${...}` body is used, `Content-Type: application/json` is auto-added unless the request already sets `Content-Type`.
 
 ### 4.2 Variable precedence
 

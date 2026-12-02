@@ -160,8 +160,8 @@ Semantics in these examples:
 - The first argument is always the URL expression.
 - The second argument, when present, is a **headers map**. Each entry is a header name/value pair. Header names are case-insensitive; the runtime will typically normalize them.
 - The third argument, when present, is the **body**. It can be:
-	- A JSON-like object literal introduced with `${...}` (sent as JSON; when JSON content is detected, an `Accept: application/json` header is automatically added if not already present).
-  - A plain string literal (sent as-is, usually with `text/plain`).
+	- A JSON-like object literal introduced with `${...}` (sent as JSON, with a `Content-Type: application/json` header added unless the request already sets `Content-Type`).
+  - A plain string literal (sent as-is, with no `Content-Type` unless the request sets one).
 
 If no body is provided, an empty body is sent.
 
@@ -309,7 +309,7 @@ rq send_json(
 
 Keys must be strings, and values can be numbers, strings, booleans, or nested JSON structures. String values inside `${...}` also support interpolation, so you can write entries like `"token": "{{api_token}}"`.
 
-When the system detects a JSON body defined with `${...}`, it will automatically add an `Accept: application/json` header to the request if that header is not already present.
+A JSON body, whether a `${...}` literal or the result of `io.read_json`, is sent with a `Content-Type: application/json` header unless the request already sets `Content-Type`.
 
 Variables follow an override model: the same name can be defined in several places, and higher-precedence sources overwrite lower-precedence ones.
 

@@ -10,35 +10,124 @@ nav_order: 7
 
 The rq VS Code extension provides first-class support for editing and running `.rq` files directly from the editor. It is the most convenient way to explore the language, iterate on requests, and use interactive authentication flows.
 
-This page describes the main features of the extension. For the language itself, see the [Language Definition](./LANGUAGE_DEFINITION.md).
+This page is the reference list of what the extension shows and does, one section per feature. For the language itself, see the [Language Definition](./LANGUAGE_DEFINITION.md).
 
-## Language syntax support
+The extension runs rq's own parser, analyzer and request pipeline in-process, so a file means the same thing in the editor as on the [CLI](CLI.md): the same requests are found, the same errors are reported and the same request is sent.
 
-The extension understands rq files and provides:
+## Editing
 
-- **Syntax highlighting** for keywords (`let`, `rq`, `ep`, `env`, `auth`), HTTP methods, attributes, and interpolations.
-- **Real-time diagnostics** powered by the built-in language server — syntax and semantic errors are surfaced in the VS Code **Problems** view as you type, without needing to run anything.
-- **IntelliSense autocomplete, hover tooltips, navigation actions, and snippets** for common rq constructs (see [IntelliSense & language features](#intellisense--language-features) below).
-- **Request execution** with full support for environments, variables, and authentication flows.
+### Syntax highlighting
 
-For a complete description of the rq language (statements, variables, environments, auth, endpoints, imports, functions, etc.), refer to the [Language Definition](./LANGUAGE_DEFINITION.md).
+`.rq` files are highlighted by a TextMate grammar: keywords (`let`, `rq`, `ep`, `env`, `auth`, `import`), HTTP methods, attributes, strings, interpolations and comments.
+
+### Diagnostics
+
+Parse and semantic errors (missing braces, invalid attributes, unknown auth fields, duplicate identifiers, unresolved variables, …) appear in the **Problems** panel and as squiggles in the editor, with the line and column of the offending token.
+
+- The whole workspace folder is checked, not only the open file, as `rq check` does. Unsaved edits are checked as you type, about a second after you stop.
+- The check uses the environment selected in the [Request Explorer](#environment-selection) and runs again when it changes. A variable defined only inside some `env` blocks is reported as unresolved until one of those environments is selected; that is expected.
+- A `[ui.view]` template that is missing or outside the opened folder is reported here too.
+
+### Idiom linting
+
+Beyond parse and semantic errors, the extension runs rq's idiom and style rules over the `.rq` files you have open and reports them in the Problems panel as **warnings**, so they never get confused with real syntax errors.
+
+Each finding carries the rule that produced it (`empty_url_string`, `duplicated_ep_config`, `manual_auth_header`, … — see [Lint Rules](LINT_RULES.md) for the full list) and, where the fix is mechanical, a suggested rewrite appended to the message. Filter them in the Problems panel by the `rq lint` source.
+
+Rules are workspace-aware: an endpoint that duplicates a query string or an auth provider already declared by a sibling `.rq` file is flagged even when that sibling is not open. Unsaved edits are linted as you type — the linter sees the buffer, not the file on disk.
+
+To keep a single finding, put `// rq-lint-ignore <rule>` on the line above the statement or at the end of the offending line, or `// rq-lint-ignore-file <rule>` anywhere in the file; an optional reason follows a `:`. See [Suppressing lint findings](LANGUAGE_DEFINITION.md#suppressing-lint-findings). The [quick fixes](#quick-fixes) write these comments for you.
+
+Set `rq.lint.enabled` to `false` to turn the warnings off; parse and semantic errors are unaffected. The change applies at once, without reloading the window.
+
+### Quick fixes
+
+A lint warning offers code actions through **Quick Fix…**, the light bulb, or `Cmd+.` / `Ctrl+.`:
+
+- **Suppress `<rule>` on this line**, **for this statement** or **for this file** writes the `rq-lint-ignore` comment, adding the rule to an existing comment when there is one. `hardcoded_secret` is never offered for a whole file.
+- An `unused_lint_suppression` finding offers **Remove unused suppression** instead.
+- An `invalid_lint_suppression` finding has no quick fix: correct the rule name by hand.
+
+Parse and semantic errors have no quick fixes.
+
+### Autocomplete
+
+Suggestions follow the context of the cursor:
+
+- **Templates** for new statements: `rq …`, `ep …`, `ep crud`, `env …`, and one `auth` template per auth type, with its required fields.
+- **Attributes**: the attribute names valid on the statement below (`method`, `timeout`, `auth`, `required`, `doc.description`, `confirm`, `output`, `ui.view` on requests and endpoints; `confirm` and `ui.color` on environments), then their values: HTTP methods inside `method(...)`, declared auth providers inside `auth("...")`, palette colors inside `ui.color(...)`.
+- **Parameters**: named parameters of `rq` (`url`, `headers`, `body`) and `ep` (`url`, `headers`, `qs`).
+- **Values**: variables already declared in the file, its imports and the selected environment; `${` and `$[` for JSON bodies and header dictionaries; common HTTP header names inside `$[...]`.
+- **Built-in functions**: `random.guid`, `datetime.now`, `io.read_file` and `io.read_json`.
+- **Auth fields**: inside an `auth` block, only the fields of its `auth_type`.
+- **Endpoint templates**: endpoint names after `ep name<`.
+- **Imports**: other `.rq` files of the workspace after `import "`.
+
+### Signature help
+
+Typing `(` or `,` shows the parameters of the call being written and highlights the current one:
+
+- `rq name(url, headers?, body?)`, `ep name(url, headers?, qs?)` and `auth name(auth_type)`.
+- `io.read_file(path: string)`, `io.read_json(path: string)` and `datetime.now(format?: string)`.
+
+### Hover
+
+Hovering shows a summary without leaving the file:
+
+- **Declarations** of `rq`, `ep`, `env` and `auth`: what the statement defines; for `auth`, the fields of its type.
+- **Variables**: the value they resolve to in the selected environment and where it comes from, or that the value is required at run time.
+- **Attributes**, **built-in functions** and **import** paths: what they do or which file they load.
+
+### Go to definition
+
+`F12`, or right-click → **Go to Definition**, jumps to:
+
+- the declaration of a variable — its `let`, the `env` block that sets it in the selected environment, or the `[required(...)]` attribute that asks for it — across imported files;
+- the template endpoint named in `ep name<template>`.
+
+### Find references
+
+`Shift+F12`, or right-click → **Find All References**, lists every use of a variable across the workspace, or every endpoint that extends a template when the cursor is on the name inside `<...>`.
+
+### Rename
+
+`F2`, or right-click → **Rename Symbol**:
+
+- **Variables** are renamed in every file that uses them. A variable that a request shares with its endpoint cannot be renamed from inside that request alone; the rename is refused with a message saying why.
+- **Endpoints** are renamed in their declaration and in every `<name>` that extends them.
+- **Requests** are renamed in their declaration.
+
+The new name must be a valid identifier (`[a-zA-Z_][a-zA-Z0-9_-]*`).
+
+### Format document
+
+**Format Document** (`Shift+Alt+F` on Windows/Linux, `Shift+Option+F` on macOS) formats the current `.rq` file with rq's formatter. It only changes whitespace, never the content of strings or comments.
 
 ## Request Explorer
 
-The extension adds a dedicated **Request Explorer** view in the Activity Bar. It discovers `.rq` files in your workspace and organizes requests by folder and endpoint.
+The **Requests** view in the rq Activity Bar container lists every request of the opened folder. Which files are read follows the same rules as the CLI, including `.rqignore` (see [Which files rq reads](./CLI.md#which-files-rq-reads)).
 
-Running or showing a request reads the saved `.rq` files, as the CLI does: save your edits before running them. Which files are read follows the same rules as the CLI, including `.rqignore` (see [Which files rq reads](./CLI.md#which-files-rq-reads)).
+### Browsing requests
 
-Key capabilities:
+- Requests are grouped by folder, then by endpoint: a request inside `ep users` appears as `list` under a `users` node.
+- Hovering a request shows its full name, its [`doc.description`](LANGUAGE_DEFINITION.md#docdescription-attribute) and its file; a request that comes from an imported file also shows **Declared in:** with the file that declares it. Hovering an endpoint shows its own description.
+- Clicking a request, or **Open Request File** in its context menu, opens the file that declares it at the request. Clicking an endpoint opens its declaration.
+- Folders and endpoints keep the expanded or collapsed state you leave them in, also after reloading the window. **Collapse All** in the view title collapses everything.
+- When a file fails to parse, a **Parse Errors (n)** node at the top lists the errors in its tooltip; the requests of the other files are still listed.
 
-1. **Environment selection**
+### Refreshing
 
-	![Use environment selector](./media/environment.png)
-	- Use the environment selector at the top of the view to switch between environments (for example `local`, `dev`, `prod`).
-	- The selected environment applies to all requests executed from the explorer and is resolved using the same rules described in [Environments](./LANGUAGE_DEFINITION.md#environments).
-	- If a variable is only defined within a specific environment block, the language server will report it as an error until that environment is selected. This is expected — switch to the right environment and the error will clear.
+The view follows the workspace on its own: creating, editing, deleting or renaming a `.rq` file, or a folder that contains one, refreshes it within a moment, and so does showing the view again after it was hidden. The **Refresh** button in the view title reloads it on demand. Requests are read from the saved files, so an unsaved edit shows up once it is saved.
 
-#### Environment color
+### Environment selection
+
+![Use environment selector](./media/environment.png)
+
+- The **Environment** row at the top shows the selected environment; the environment button in the view title, or **RQ: Select Environment**, picks another one or **None**.
+- The selected environment applies to every request run from the explorer, to [diagnostics](#diagnostics), hover and go to definition, and is resolved with the rules described in [Environments](./LANGUAGE_DEFINITION.md#environments).
+- The choice is remembered per workspace. If the remembered environment no longer exists, the row shows it as **(not found)** and a warning asks you to select another one.
+
+### Environment color
 
 An environment marked with `[ui.color(...)]` (see [Marking an environment with a color](LANGUAGE_DEFINITION.md#marking-an-environment-with-a-color)) is painted with that color, both its name and its icon, in the **Environment** row of the Request Explorer while it is selected, so an environment such as `production` is hard to miss:
 
@@ -51,39 +140,60 @@ env production {
 
 Each palette color follows the active theme. To change the exact shade, override `rq.environment.red`, `rq.environment.orange`, `rq.environment.yellow`, `rq.environment.green`, `rq.environment.blue` or `rq.environment.purple` in `workbench.colorCustomizations`.
 
-2. **Executing requests**
+### Running a request
 
-	- **Run**: Click the "Run" icon next to a request to execute it immediately with the currently selected environment.
-	- **Run with variables**: Click the "Run with Variables" icon to provide runtime overrides for variables.
-		- The extension prompts for variables in `variable=value` format (for example `user_id=123`).
-		- You can provide multiple pairs one after another; leave the prompt empty to stop and execute.
-		- All provided variables are passed to the engine as execution-time variables with the highest precedence.
+The **Run** button next to a request sends it with the selected environment. Running reads the saved `.rq` files, as the CLI does: save your edits before running them.
 
-#### Required variables
+While it runs, the request shows a spinner, a **Running request: `<name>`** notification shows progress, and the result opens in the [response panel](#response-panel). Only one request runs at a time: starting another one while a request is running shows a warning instead.
+
+### Running with variables
+
+The **Run with Variables** button asks for variables before running:
+
+- Each prompt takes one `variable=value` pair (for example `user_id=123`). Leave the prompt empty to stop and run.
+- Values are passed as run-time variables, which take precedence over every other definition (see [Variables](LANGUAGE_DEFINITION.md#variables)). A variable declared [`protected`](LANGUAGE_DEFINITION.md#protected-variables) cannot be overridden and fails the run.
+- Double quotes are not allowed in names or values.
+
+### Required variables
 
 If a request declares one or more `[required(var_name)]` attributes (see [Language Definition — `required` attribute](LANGUAGE_DEFINITION.md#required-attribute)), the extension checks for missing required variables **before** execution. For each missing variable, an input prompt appears so you can supply the value inline — no need to use "Run with Variables" separately. If you cancel any prompt, the execution is aborted.
 
-#### Requests that need confirmation
+### Requests that need confirmation
 
 A request marked `[confirm]` — on the request, its endpoint or the selected environment (see [`confirm` attribute](LANGUAGE_DEFINITION.md#confirm-attribute)) — opens a modal dialog such as *Run DELETE https://api.example.com/users/1 against the 'production' environment?* before it is sent. Only **Run** sends it; closing the dialog cancels the run. It asks every time, **Run again** included. Unmarked requests run without asking, whatever their method.
 
-3. **Navigation & browsing**
+### Cancelling a running request
 
-	- The tree groups requests by folder and endpoint structure (for example, endpoint-based requests appear under their `ep` name).
-	- Clicking a request opens the corresponding `.rq` file and jumps directly to the definition of that request.
+A running request can be stopped from any of these places:
 
-4. **Configuration view**
+- the **Cancel Running Request** (stop) button that replaces **Run** next to the request in the explorer;
+- **Cancel** on the progress notification;
+- the **Cancel** button that replaces **Run Again** in its results tab;
+- **RQ: Cancel Running Request** in the Command Palette.
 
-	A separate **Configuration** view (also in the Activity Bar) lists all environments and auth providers defined across your workspace, so you can inspect them without opening the file manually.
+Cancelling also stops an interactive sign-in that is waiting. The request is abandoned without opening an error, and the **RQ** output channel notes that it was cancelled.
+
+## Configuration view
+
+The **Configuration** view, below **Requests** and collapsed by default, lists what the workspace declares besides requests:
+
+- **Environments**: every `env` of the workspace.
+- **Auth**: every `auth` provider, with its auth type next to the name.
+
+Clicking an entry opens the file that declares it at the declaration. The view refreshes on its own when `.rq` files change, like the Request Explorer, and the **Refresh** button in its title reloads it on demand.
 
 ## Response panel
 
-After a request runs, the extension opens a **response panel** showing the status code, response headers, and formatted body.
+After a request runs, its results tab shows:
 
-- Use the **Copy** button in the panel to copy the response body to the clipboard.
-- A binary body, such as an image, a PDF or an archive, is saved to a file instead of being shown, under the same rules as the [CLI](CLI.md#rq-request-run). The panel shows its media type, size and path, with **Open**, which opens it in VS Code (images and PDFs in their viewers), and **Reveal in file explorer**; **Copy** copies the path. If the file cannot be written, the panel says why and still shows the rest of the response. The files are kept in the extension's storage folder for the workspace and deleted the next time the extension starts; with no folder open, the storage is shared by every window, so only the downloads older than a day are deleted.
-- A request with an [`output`](LANGUAGE_DEFINITION.md#output-attribute) attribute writes its body, text or binary, to that file, and an endpoint's `output` folder takes the binary bodies of its requests instead of the storage folder, with the same rules as the CLI. The panel shows the file as above (`Body` for a text body); these files are the user's and the extension never deletes them. When the body is not written there (a response that is not `2xx`, one without a body, or a path outside the opened folder), the panel shows the response as usual with a note saying why.
-- For execution errors (network failures, interpolation issues, auth problems), check the **RQ** output channel via **View → Output → RQ** for the full details.
+- the request name, method and URL, with a button to copy the URL;
+- the status code, colored by class, and how long the request took;
+- the request headers and the response headers, each in a collapsible section, with a button to copy one header or all of them;
+- the body: JSON as a tree you can expand and collapse, HTML as a sandboxed **Preview** with its **Source** next to it, anything else as text. **Copy** copies the body.
+
+**Run Again** sends the same request again in the same tab; while it runs, it turns into **Cancel**.
+
+### Result tabs
 
 The `rq.results.tabMode` setting chooses which tab a result opens in:
 
@@ -94,6 +204,15 @@ The `rq.results.tabMode` setting chooses which tab a result opens in:
 | `perExecution` | Every run from the explorer opens a new tab, named `RQ: <request> (<time>)`, so earlier results stay open. |
 
 In every mode, **Run again** and **Copy** act on the request and body shown in the tab they are clicked in, and **Run again** refreshes that same tab. **Run again** keeps the variables entered for that request but uses the environment selected in the explorer now, not the one of the original run. A change to the setting applies from the next run.
+
+### Binary and saved bodies
+
+- A binary body, such as an image, a PDF or an archive, is saved to a file instead of being shown, under the same rules as the [CLI](CLI.md#rq-request-run). The panel shows its media type, size and path, with **Open**, which opens it in VS Code (images and PDFs in their viewers), and **Reveal in file explorer**; **Copy** copies the path. If the file cannot be written, the panel says why and still shows the rest of the response. The files are kept in the extension's storage folder for the workspace and deleted the next time the extension starts; with no folder open, the storage is shared by every window, so only the downloads older than a day are deleted.
+- A request with an [`output`](LANGUAGE_DEFINITION.md#output-attribute) attribute writes its body, text or binary, to that file, and an endpoint's `output` folder takes the binary bodies of its requests instead of the storage folder, with the same rules as the CLI. The panel shows the file as above (`Body` for a text body); these files are the user's and the extension never deletes them. When the body is not written there (a response that is not `2xx`, one without a body, or a path outside the opened folder), the panel shows the response as usual with a note saying why.
+
+### Errors
+
+A request that fails before a response arrives — a network failure, a timeout, an unresolved variable, a rejected sign-in — opens an **Error** in its results tab: the request name, method, URL and headers as far as they could be resolved, the error message, and **Run Again**. The same error is also written to the **RQ** output channel. An HTTP error status such as `404` or `500` is a response, not an error: it is shown like any other.
 
 ### Response views
 
@@ -139,100 +258,27 @@ ep orders("{{base_url}}/orders") {
 - **Restrictions.** A view runs no scripts and loads nothing from the network: remote images, stylesheets and fonts are blocked, only `data:` images are shown, and links do not navigate. In a workspace that is not trusted, views are not rendered.
 - The CLI and the MCP server do not render views: they print and return the response as usual.
 
-## IntelliSense & language features
-
-The extension ships a built-in language server that analyzes your `.rq` files as you edit them. This means you get meaningful feedback and editor assistance without having to run a single request.
-
-### Autocomplete
-
-Context-aware suggestions are available throughout:
-
-- **Keywords and snippets**: Templates for `rq`, `ep`, `env`, `auth`, and common constructs to get you started quickly.
-- **System functions**: Suggestions for built-in functions such as `io.read_file`, `io.read_json`, `random.guid`, and `datetime.now`.
-- **Defined objects**: The editor suggests variables, request names, environment names, and auth providers that are already declared in the file or imported files.
-- **Object parameters**: Named parameters for `rq` (e.g. `url`, `headers`, `body`) and `ep` (e.g. `url`, `headers`, `qs`) are suggested in context, so you never have to guess valid field names.
-- **Auth properties**: When defining an `auth` block, the available fields are filtered by the selected `auth_type` — you only see what is relevant.
-- **Attributes**: Valid request attributes (e.g. `[method(...)]`, `[timeout(...)]`, `[auth("...")]`) are suggested when writing attribute lines.
-- **Imports**: Typing `import` triggers suggestions for other `.rq` files found in the workspace.
-
-### Hover tooltips
-
-Hovering over an `rq`, `ep`, `env`, or `auth` statement shows a summary of its definition inline, without having to navigate to it.
-
-### Navigation
-
-- **Go to definition**: Jump to the declaration of any request, variable, environment, or auth provider across the workspace (`F12` or right-click → Go to Definition).
-- **Find all references**: See every place a symbol is used across the workspace (`Shift+F12` or right-click → Find All References).
-- **Rename symbol**: Rename a request, variable, auth provider, or environment name consistently across the workspace (`F2` or right-click → Rename Symbol).
-
-### Format document
-
-The extension can format the current `.rq` file using the standard VS Code **Format Document** command (`Shift+Alt+F` on Windows/Linux, `Shift+Option+F` on macOS). This normalizes indentation and spacing to keep files consistent.
-
-## Syntax highlighting and errors
-
-The extension ships with a TextMate grammar for rq, providing:
-
-- Highlighting for keywords, identifiers, HTTP methods, attributes, strings, interpolations, and comments.
-- Clear coloring for block constructs (`env`, `ep`, `auth`, `rq`).
-
-### Parse and semantic errors
-
-Errors are surfaced in two places depending on their nature:
-
-- **Problems panel**: Parse and semantic errors (missing braces, invalid attributes, unknown auth fields, duplicate identifiers, missing variables, etc.) are reported with file, line, and column as you type. These are detected by the language server in real time — no need to trigger a request to see them.
-- **Output panel**: Errors that occur at execution time (for example, a failed HTTP request, a runtime interpolation error, or an auth flow problem) are written to the **RQ** output channel. Open it via **View → Output** and select **RQ** from the dropdown to see execution logs and error details.
-
-## Idiom linting
-
-Beyond parse and semantic errors, the extension runs rq's idiom and style rules over the `.rq` files you have open and reports them in the Problems panel as **warnings**, so they never get confused with real syntax errors.
-
-Each finding carries the rule that produced it (`empty_url_string`, `duplicated_ep_config`, `manual_auth_header`, … — see [Lint Rules](LINT_RULES.md) for the full list) and, where the fix is mechanical, a suggested rewrite appended to the message. Filter them in the Problems panel by the `rq lint` source.
-
-Rules are workspace-aware: an endpoint that duplicates a query string or an auth provider already declared by a sibling `.rq` file is flagged even when that sibling is not open. Unsaved edits are linted as you type — the linter sees the buffer, not the file on disk.
-
-To keep a single finding, put `// rq-lint-ignore <rule>` on the line above the statement or at the end of the offending line, or `// rq-lint-ignore-file <rule>` anywhere in the file; an optional reason follows a `:`. See [Suppressing lint findings](LANGUAGE_DEFINITION.md#suppressing-lint-findings).
-
-The finding's **Quick Fix…** (also the light bulb, or `Cmd+.` / `Ctrl+.`) writes the comment for you: **Suppress `<rule>` on this line**, **for this statement** or **for this file**, adding the rule to an existing `rq-lint-ignore` comment when there is one. `hardcoded_secret` is never offered for a whole file. An `unused_lint_suppression` finding offers **Remove unused suppression** instead.
-
-Set `rq.lint.enabled` to `false` to turn the warnings off; parse and semantic errors are unaffected.
-
 ## AI assistance (MCP server)
 
-The extension bundles `rq-mcp`, an [MCP](https://modelcontextprotocol.io) server that lets Copilot Chat — and any other MCP-aware chat in VS Code — author `.rq` files against rq's own parser, analyzer and linter, and run the requests the workspace already has, asking you before any write. Ask *"show me all the users"* and it finds the request and sends it; chain several into a skill and a multi-step procedure becomes one sentence. It is registered automatically on activation, with nothing to install or configure. The same server is published to npm as `@rqlang/mcp` for assistants outside VS Code.
+The extension bundles `rq-mcp`, an [MCP](https://modelcontextprotocol.io) server that lets Copilot Chat — and any other MCP-aware chat in VS Code — author `.rq` files against rq's own parser, analyzer and linter, and run the requests the workspace already has, asking you before any write. Ask *"show me all the users"* and it finds the request and sends it; chain several into a skill and a multi-step procedure becomes one sentence. It is registered automatically on activation as the **rq** server, with nothing to install or configure. The same server is published to npm as `@rqlang/mcp` for assistants outside VS Code.
 
 - [AI-Assisted Authoring](AI_ASSISTED_AUTHORING.md) — a ten-minute tutorial: write a suite (from scratch or from an OpenAPI spec), run it from the chat and chain it into procedures
 - [MCP Server](MCP_SERVER.md) — the tools it exposes, the style rules it enforces, and how it is launched
 
-## Debug logging
-
-Enable `rq.debugLogging` in VS Code settings (**Code → Settings → Settings**, search for `rq debug`) to write detailed request and authentication traces to the **RQ** output channel.
-
-With debug logging on, the output channel shows the full token exchange (request and response bodies for token endpoints), the headers sent with each request, and step-by-step auth flow events. This is the fastest way to diagnose auth misconfigurations, unexpected token errors, and scope issues.
-
-The same setting also turns on the rq library trace, shown with an `[rq]` prefix: the files parsed for each operation, the environments and secret sources used (secrets by name only), where each variable comes from, and OAuth2 token requests. It is the same trace the CLI prints with `-d`, and it changes as soon as the setting is toggled, without reloading the window.
-
-To view the output: **View → Output**, then select **RQ** from the dropdown.
-
-Disable `rq.debugLogging` when not actively debugging — it logs full token and header values.
-
 ## Interactive OAuth authentication
 
-The extension deeply integrates with rq's auth providers to support interactive OAuth-based flows.
+When you run a request that uses an `oauth2_authorization_code` or `oauth2_implicit` auth provider, the extension signs you in:
 
-When you run a request that uses an OAuth2-based auth provider (for example `oauth2_authorization_code` or `oauth2_implicit`):
-
-- The extension detects that the flow requires user interaction.
-- It guides you through the login/consent process and captures the resulting token.
-- The token is then passed to the rq engine so the request can be executed.
-- The access token is cached using VS Code's standard secrets API so it can be safely reused in later flows.
+- It opens the provider's login page in your browser and waits for the redirect.
+- It passes the token it obtains to rq, which applies it to the request exactly as the CLI would.
+- It caches the token in VS Code's secret storage and reuses it in later runs until it expires; an expired token with a refresh token is refreshed without a new login.
 
 Supported flows:
 
 - **OAuth2 Implicit**
 - **OAuth2 Authorization Code with PKCE**
 
-Redirect handling:
+### Redirect handling
 
 The extension selects the handling strategy from the `redirect_uri` configured in your auth `fields`. `redirect_uri` is required and must match the address registered with your provider; see [Redirect URIs](./AUTH.md#redirect-uris-for-interactive-flows) for which one to register.
 
@@ -274,11 +320,31 @@ The extension selects the handling strategy from the `redirect_uri` configured i
 
 These flows are designed to work hand in hand with the language-level auth configuration described in [Auth](./LANGUAGE_DEFINITION.md#auth).
 
-Additionally, you can:
+### Token commands
 
-- Use the command `RQ: Get Token` to trigger token acquisition explicitly, without sending a request. When invoking this command, you will be prompted for an environment (optional) and an auth provider name as input parameters. Both the environment and the auth provider must be defined in the `.rq` files under the current workspace folder.
-- Use the command `RQ: Clear OAuth Cache` to clear cached tokens and force a new login.
+- **RQ: Get OAuth2 Token** runs the sign-in without sending a request. It asks for an environment (when the workspace has any) and for one of the workspace's `oauth2_authorization_code` or `oauth2_implicit` providers, then offers **Copy Token**.
+- **RQ: Clear OAuth2 Cache** deletes the cached tokens, so the next run signs in again.
 
-Tokens obtained through these flows are cached using VS Code's native [authentication API](https://code.visualstudio.com/api/references/vscode-api#authentication), so they can be reused across requests until you clear them or they expire.
+## Debug logging
+
+Enable `rq.debugLogging` in VS Code settings (**Code → Settings → Settings**, search for `rq debug`) to write detailed request and authentication traces to the **RQ** output channel.
+
+With debug logging on, the output channel shows the headers and body sent with each request, the response headers, and step-by-step auth flow events. This is the fastest way to diagnose auth misconfigurations, unexpected token errors, and scope issues.
+
+The same setting also turns on the rq library trace, shown with an `[rq]` prefix: the files parsed for each operation, the environments and secret sources used (secrets by name only), where each variable comes from, and OAuth2 token requests. It is the same trace the CLI prints with `-d`, and it changes as soon as the setting is toggled, without reloading the window.
+
+To view the output: **View → Output**, then select **RQ** from the dropdown.
+
+The `Authorization` header is masked and secrets are logged by name only, but other header values and request bodies are written as sent. Disable `rq.debugLogging` when not actively debugging.
+
+## Settings
+
+| Setting | Default | Effect |
+|---|---|---|
+| `rq.lint.enabled` | `true` | Show [idiom lint](#idiom-linting) warnings. |
+| `rq.results.tabMode` | `single` | Which tab a result opens in, see [Result tabs](#result-tabs). |
+| `rq.debugLogging` | `false` | Write request, auth and library traces to the **RQ** output channel, see [Debug logging](#debug-logging). |
+
+The colors `rq.environment.red`, `rq.environment.orange`, `rq.environment.yellow`, `rq.environment.green`, `rq.environment.blue` and `rq.environment.purple` can be overridden in `workbench.colorCustomizations`, see [Environment color](#environment-color).
 
 {% endraw %}

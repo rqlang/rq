@@ -1,0 +1,20 @@
+let echo_url = "http://localhost:8080";
+
+[ui.color(red)]
+[confirm]
+env production {
+    echo_url: "http://localhost:8080",
+}
+
+[ui.color(green)]
+env staging {
+    echo_url: "http://localhost:8080",
+}
+
+ep items("{{echo_url}}/items") {
+    [confirm]
+    [method(DELETE)]
+    rq delete("/1");
+
+    rq get("/1");
+}

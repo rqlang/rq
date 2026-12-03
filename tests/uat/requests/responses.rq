@@ -1,0 +1,16 @@
+[doc.description("httpbin.org responses for the results panel")]
+ep httpbin("https://httpbin.org") {
+    rq html("/html");
+    rq image("/image/png");
+    rq not_found("/status/404");
+    rq slow("/delay/10");
+
+    [output("downloads/uuid.json")]
+    rq saved("/uuid");
+
+    [ui.view("views/slideshow.html")]
+    rq slideshow("/json");
+
+    [ui.view("views/broken.html")]
+    rq broken_view("/json");
+}

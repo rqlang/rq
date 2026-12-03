@@ -1,0 +1,10 @@
+let   echo="http://localhost:8080";
+let note = "keep   these    spaces
+        and this indentation";
+
+// comment   with    odd spacing
+ep   formatting( url:echo ,qs:"v=1" ){
+rq   get( "/format" );
+      [method(POST)]
+  rq post( body:${"a":1,   "b":   "two"} );
+}

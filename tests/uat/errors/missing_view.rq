@@ -1,0 +1,2 @@
+[ui.view("views/missing.html")]
+rq missing_view("http://localhost:8080/view");

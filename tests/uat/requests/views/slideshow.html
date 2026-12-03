@@ -1,0 +1,10 @@
+<h2>{{ body.slideshow.title }}</h2>
+<p>By {{ body.slideshow.author }} · status {{ status }}</p>
+<table>
+  <thead><tr><th>Title</th><th>Type</th></tr></thead>
+  <tbody>
+  {% for slide in body.slideshow.slides %}
+    <tr><td>{{ slide.title }}</td><td>{{ slide.type }}</td></tr>
+  {% endfor %}
+  </tbody>
+</table>

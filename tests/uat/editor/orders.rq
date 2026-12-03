@@ -1,0 +1,10 @@
+import "api";
+
+let order_id = "42";
+
+[doc.description("Orders of the shop")]
+ep orders<api>("/orders") {
+    [doc.description("List every order")]
+    rq list();
+    rq get(order_id);
+}

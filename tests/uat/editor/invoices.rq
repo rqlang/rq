@@ -1,0 +1,7 @@
+import "api";
+
+ep invoices<api>("/customers/{{customer_id}}/invoices") {
+    [required(customer_id)]
+    [required(invoice_id)]
+    rq get(invoice_id);
+}

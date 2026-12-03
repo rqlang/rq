@@ -6,18 +6,19 @@ Manual checklist for every visual feature of the rq VS Code extension. Each case
 
 - Open **this folder** (`tests/uat`) as the workspace, in an Extension Development Host (F5 from `src/vscode-extension`) or with the packaged `.vsix` installed.
 - Echo server on `:8080`: `docker run -d --rm --name rq-echo -p 8080:80 ealen/echo-server` (stop: `docker stop rq-echo`).
-- `cp .env.example .env`.
+- `cp .env.example .env` here, in `tests/uat`: secrets are read only from the opened folder. An older `auth/.env` is ignored; move it here and rename its `ENV__OAUTH_AC_DEFAULT_ENV__…` and `ENV__OAUTH_IMPLICIT_DEFAULT_ENV__…` keys to `…_VSCODE_ENV__…`.
 - Internet access to `httpbin.org` (sections E and F).
 - Keycloak on `:9090`, only for section G: `scripts/start-keycloak-uat.sh` (Windows: `.ps1`), user `uat` / password `uat`; stop with `scripts/stop-keycloak-uat.sh`.
 - **Run** means the ▶ button next to the request in the **Requests** view; **env X** means picking `X` with the environment button in the view title (**None** unless stated).
-- `errors/` is broken on purpose: its errors stay in the Problems panel and the **Parse Errors** node during every section.
-- Revert scratch edits afterwards: `git checkout -- . && git clean -fd -e .env`.
+- Expected errors in every section: all of `errors/` (broken on purpose) and, with env None, `Unresolved variable` in `auth/basic.rq` (`auth_name`) and `requests/basic.rq` (`base_url`).
+- Revert scratch edits afterwards, from the repo root: `git checkout -- tests/uat && git clean -fd tests/uat`. It discards every uncommitted change under `tests/uat`.
 
 | Folder | Used by |
 |---|---|
 | `errors/` | A — one error per file |
 | `editor/` | B, C — navigation (`api.rq`, `orders.rq`, `invoices.rq`), `unformatted.rq`, `lint.rq` |
-| `requests/` | D, E, F — `basic.rq`, `endpoints.rq`, `confirm.rq`, `protected.rq`, `responses.rq` + `views/`, empty `autocomplete.rq` |
+| `requests/` | B — empty `autocomplete.rq`, typed into |
+| `requests/` | A, B, D, E, F — `basic.rq` with envs `local` / `alt` from `shared.rq`, `variables_env.rq`, `endpoints.rq`, `confirm.rq`, `protected.rq`, `responses.rq` + `views/` |
 | `auth/` | G — one `env` per auth provider in `shared.rq`, requests in `basic.rq` |
 | `ignored/` | D — skipped through `.rqignore` |
 
@@ -36,9 +37,9 @@ Manual checklist for every visual feature of the rq VS Code extension. Each case
 
 ## B. Editing
 
-Autocomplete runs in order on the empty `requests/autocomplete.rq`; each step adds to the file. Trigger with Ctrl+Space / ⌃Space.
+Autocomplete runs in order on the empty `requests/autocomplete.rq`; each step adds to the file. Trigger with Ctrl+Space / ⌃Space. Never save it (turn auto-save off): its `users`, `env local` and `my_auth` would show up in sections D and E. After B17, close it with **Don't Save**.
 
-- **B1** Empty file, trigger → templates `rq …`, `ep …`, `ep crud`, `env …`, `auth bearer`, `auth oauth2_authorization_code`, `auth oauth2_client_credentials (cert_file)`, `auth oauth2_client_credentials (client_secret)`, `auth oauth2_implicit`, keywords `import`, `let`, `protected`. Their docs show an **Example:**; inserted placeholders are empty except `redirect_uri`.
+- **B1** Empty file, trigger → templates `rq …`, `ep …`, `ep crud`, `env …`, `auth bearer`, `auth oauth2_authorization_code`, `auth oauth2_client_credentials (cert_file)`, `auth oauth2_client_credentials (client_secret)`, `auth oauth2_implicit`, keywords `import`, `let`, `protected`. Every template except `auth bearer` shows an **Example:** in its docs. Inserted, URLs, scopes, the env value and the cert path are empty, names keep their placeholder (`rq_name`, `ep_name`, `my_auth`, `client_id`…), and `redirect_uri` is `http://localhost:8080/callback` in `auth oauth2_authorization_code` but empty in `auth oauth2_implicit`.
 - **B2** Type `let base = ` and trigger → `random.guid()`, `datetime.now()`, `io.read_file()`, `io.read_json()`; no variables. Finish with `"http://localhost:8080";`.
 - **B3** `let user_id = ` and trigger → `base` offered. Finish with `"123";`.
 - **B4** Type `rq get_users("{{` → list opens on its own with `base` and `user_id`. Finish `rq get_users("{{base}}/users");`.
@@ -57,10 +58,10 @@ Autocomplete runs in order on the empty `requests/autocomplete.rq`; each step ad
 - **B17** Signature help: type `rq x(` → `rq x(url, headers?, body?)` with `url` bold; after `,` → `headers?` bold. Same for `ep x(` (`url, headers?, qs?`), `auth x(` (`auth_type`), `io.read_json(` (`path: string`) and `datetime.now(` (`format?: string`).
 - **B18** Hover in `editor/orders.rq`: `ep orders` → endpoint summary and its description; `order_id` → value `42` and source; `import "api"` → the imported file; `[doc.description` → attribute docs. In `editor/invoices.rq`, `invoice_id` → *(required)*, value provided at runtime. In `requests/autocomplete.rq`, `random.guid()` → signature and description; `auth my_auth` → its type and fields; in `requests/confirm.rq`, `env production` → its variables.
 - **B19** Go to definition (F12): `api` in `ep orders<api>` → `editor/api.rq`; `order_id` in `rq get(order_id)` → its `let`; in `requests/basic.rq` with env `local`, `base_url` → the `env local` block of `requests/shared.rq`.
-- **B20** Find all references (Shift+F12) on `api` inside `<api>` → `orders.rq` and `invoices.rq`; on `order_id` → declaration and use.
+- **B20** Find all references (Shift+F12) on `api` inside `<api>` → the declaration in `api.rq` and the `<api>` of `orders.rq` and `invoices.rq`; on `order_id` → declaration and use.
 - **B21** Rename (F2) `api` in `editor/api.rq` to `base_api` → declaration and both `<…>` in `orders.rq` and `invoices.rq` change. Rename `order_id` → both occurrences. Rename to `1bad` → refused with `Invalid name`. Undo.
 - **B22** In `editor/invoices.rq`, rename `invoice_id` → its `[required(...)]` and its use. Rename `customer_id` → refused: `Cannot rename 'customer_id' only in this request: its endpoint also uses it…`. Undo.
-- **B23** Format Document on `editor/unformatted.rq` → consistent spacing and 4-space indentation; the multi-line string and the comment text unchanged; formatting again changes nothing. Undo.
+- **B23** Format Document on `editor/unformatted.rq` → `let echo = "http://localhost:8080";`, `ep formatting( url: echo, qs: "v=1" ) {`, the three body lines indented 4 spaces and `body: ${"a":1, "b": "two"}`; the multi-line string and the comment text unchanged; formatting again changes nothing. Undo.
 
 ## C. Lint and quick fixes
 
@@ -75,7 +76,7 @@ Autocomplete runs in order on the empty `requests/autocomplete.rq`; each step ad
 
 - **D1** Open the RQ activity bar → **Requests** lists folders `auth`, `editor`, `errors`, `requests`; `ignored/hidden` is missing (`.rqignore`). Delete `.rqignore` → `ignored` appears; restore it.
 - **D2** Expand `requests` → endpoints `users`, `httpbin`, `items` with their requests (`users` › `list`, `get`, `create`), then top-level requests.
-- **D3** A **Parse Errors (n)** node at the top; its tooltip lists the `errors/` files; the other requests are still there.
+- **D3** A **Parse Errors (3)** node at the top; its tooltip lists `syntax_error.rq`, `validation_error.rq` and `duplicate_name.rq` (the other `errors/` files parse); the other requests are still there.
 - **D4** Hover `orders` › `list` → `orders/list`, `List every order` and `File: …/editor/orders.rq`. Hover the `orders` endpoint → `Orders of the shop`.
 - **D5** `editor` lists `health` three times: once for `api.rq` and once for each file that imports it. Hover the imported ones → also `Declared in: …/editor/api.rq`; the one of `api.rq` has no `Declared in`.
 - **D6** Click `orders` › `get` → `editor/orders.rq` opens at the request. Right-click → **Open Request File** does the same. Click the `orders` endpoint node → its declaration.
@@ -84,7 +85,7 @@ Autocomplete runs in order on the empty `requests/autocomplete.rq`; each step ad
 - **D9** **Refresh** in the view title reloads the list.
 - **D10** The **Environment: None** row is at the top. Environment button → quick pick of every env plus **None**; pick `local` → row says `local` and a notification confirms. **RQ: Select Environment** from the palette does the same.
 - **D11** Select `production` → row and icon red; `staging` → green.
-- **D12** Select `staging`, rename `env staging` to `env stage` and save → row shows `staging (not found)` with a warning icon. Undo.
+- **D12** Move `syntax_error.rq`, `validation_error.rq` and `duplicate_name.rq` out of the workspace (the check is skipped while any file fails to parse). Select `staging`, rename `env staging` to `env stage` and save → row shows `staging (not found)` with a warning icon. Undo and move the files back.
 - **D13** Reload the window → the selected environment is kept.
 - **D14** **Configuration** view (collapsed by default) → **Environments** lists every `env`; **Auth** lists every provider with its type (`oauth_cc` › `oauth2_client_credentials`).
 - **D15** Click `production` → `requests/confirm.rq` at `env production`; click `oauth_cc` → `auth/shared.rq` at its declaration.
@@ -136,7 +137,7 @@ Keycloak running, env as named, request `auth` › `basic` unless stated. **Chec
 - **G7** env `oauth_cc_cert_env` → no browser, token via `rq-uat-cc-cert.p12`; **Check**.
 - **G8** env `oauth_implicit_vscode_env` → browser login, back to VS Code; **Check**.
 - **G9** Start a sign-in and cancel the run before logging in → the wait stops, no error tab.
-- **G10** **RQ: Get OAuth2 Token** → environment picker with the explorer's env preselected, then only the `oauth2_authorization_code` / `oauth2_implicit` providers; pick `oauth_ac_vscode` → **Copy Token** copies it. Run again → no browser (cached).
+- **G10** **RQ: Get OAuth2 Token** → environment picker with the explorer's env preselected; pick `oauth_ac_vscode_env`, then only the `oauth2_authorization_code` / `oauth2_implicit` providers; pick `oauth_ac_vscode` → **Copy Token** copies it. Run again → no browser (cached).
 - **G11** **RQ: Clear OAuth2 Cache**, then G10 → browser opens again.
 
 ## H. MCP server

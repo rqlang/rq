@@ -1,0 +1,6 @@
+let host = "http://localhost:8080";
+
+[doc.description("Shared base of the editor fixtures")]
+ep api(url: host, qs: "v=1");
+
+rq health("{{host}}/health");

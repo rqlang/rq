@@ -1,0 +1,11 @@
+let echo = "http://localhost:8080";
+
+ep lint(echo) {
+    [method(POST)]
+    rq create(body: "{\"name\": \"Ada\"}");
+
+    rq secured(headers: $["Authorization": "Bearer abc"]);
+
+    // rq-lint-ignore empty_url_string
+    rq list();
+}

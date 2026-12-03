@@ -1,0 +1,3 @@
+protected let tenant = "uat";
+
+rq tenant_info("http://localhost:8080/tenants/{{tenant}}");

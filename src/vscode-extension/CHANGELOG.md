@@ -1,5 +1,40 @@
 # Changelog
 
+## [0.10.0]
+
+### Breaking Changes
+
+- `protected` is now a reserved word and can no longer be used as a name.
+
+### Features
+
+- Added [protected variables](https://www.rqlang.com/docs/LANGUAGE_DEFINITION.html#protected-variables): `protected let` protects a variable from being overridden. Only its declaration and the `env` blocks give it a value; defining it again is reported in the Problems panel, and a `.env` secret, a value typed in *Run Request with Variables* or a variable override from the MCP server with that name stops the request before it is sent. Declared without a value, every environment must set it.
+- Added the [`ui.view`](https://www.rqlang.com/docs/VSCODE_EXTENSION.html#response-views) attribute: `[ui.view("users.html")]` on a request renders its `2xx` JSON response with a LiquidJS template, styled with Pico CSS in the light or dark theme. The results panel gets **View** and **Body** tabs, template errors show the line with an **Open view** button, and the view is rendered again when the template is saved or the color theme changes; a template open in the editor is rendered as it is there, even unsaved. Views render only in trusted workspaces, and templates are sandboxed: output is escaped, the `raw` filter and includes are removed, and no script runs.
+- Added the [`output`](https://www.rqlang.com/docs/LANGUAGE_DEFINITION.html#output-attribute) attribute: a request or an endpoint chooses where its response body is written, as a folder (ending in `/`) or a file name. *Run Request* writes `2xx` bodies there; on an endpoint it applies only to binary bodies.
+- [Binary response bodies](https://www.rqlang.com/docs/VSCODE_EXTENSION.html#binary-and-saved-bodies) (images, PDFs, archives…) are saved to a file instead of arriving corrupted. The results panel shows their media type, size and path, with **Open** and **Reveal in file explorer**, and **Copy** copies the path.
+- HTML responses render as a page in the [results panel](https://www.rqlang.com/docs/VSCODE_EXTENSION.html#response-panel), in a sandboxed, offline preview, with a toggle to see the source.
+- Completion, hover and syntax highlighting for `protected`, `output` and `ui.view`; formatting and *Rename Symbol* for protected declarations.
+- The [Request Explorer](https://www.rqlang.com/docs/VSCODE_EXTENSION.html#browsing-requests) tooltip names the file that declares an imported request.
+
+### Enhancements
+
+- The JSON tree shows the response as the server sent it: large numbers keep every digit, object keys keep their order and duplicate keys all appear. Deeply nested bodies and huge strings still render as a tree.
+- Only JSON content types render as a tree: a `text/plain` body such as `42` is shown as text.
+- The request trace in the [debug log](https://www.rqlang.com/docs/VSCODE_EXTENSION.html#debug-logging) is now written by `rq-lib`, so it masks the same values as the CLI: headers whose name contains `authorization`, `cookie`, `token`, `secret`, `key` or `password`, bearer tokens, and JSON fields named like a password, token, secret or API key. Other values are logged as sent.
+- The bundled MCP server returns the media type and size of binary bodies instead of their bytes, and refuses to override `protected` variables.
+
+### Bug Fixes
+
+- Fixed the Request Explorer opening the wrong file when the same request name is declared in several files, and *Request not found* after renaming a request without saving. Requests open at their declaring file and position.
+- Fixed *Open Request File* failing from the context menu and appearing in the command palette, where it did nothing.
+- Fixed a broken or duplicated request dropping its sibling requests or the rest of the file from the explorer, hover and navigation.
+- Fixed *Go to Definition* and hover on `[required(...)]` variables disagreeing with *Find All References* and *Rename Symbol*; two requests can now declare the same required variable independently.
+- Fixed positions being off after multi-byte characters.
+- Fixed a `</script>` or a `$&` pattern in a response, URL or header breaking or altering the results panel, and object keys in the JSON tree not being escaped.
+- Fixed the formatter collapsing spaces after a keyword inside a string literal.
+- Fixed an unresolved variable in a request attribute being reported at the request name instead of at the attribute.
+- Fixed the bundled MCP server's `validate_rq` checking drafts without the rest of the workspace, so imports and `ui.view` paths did not resolve.
+
 ## [0.9.0]
 
 ### Breaking Changes

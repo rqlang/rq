@@ -63,7 +63,7 @@ jobs:
           TAG: ${{ inputs.tag }}
         run: |
           version="${TAG#v}"
-          tarball="package-artifact/rqlang-mcp-${version}.tgz"
+          tarball="./package-artifact/rqlang-mcp-${version}.tgz"
           if [ ! -f "$tarball" ]; then
             echo "::error::rqlang-mcp-${version}.tgz not found in release $TAG"
             ls package-artifact

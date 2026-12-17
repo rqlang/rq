@@ -16,7 +16,7 @@ rq has no telemetry, analytics or crash reporting, and it has no servers of its 
 
 ## Where your data goes
 
-rq sends an HTTP request only when you run one, and only to the address that request names. What it sends is what your `.rq` files, environments, secrets and auth configuration define: the URL, headers, body and credentials. The response comes back to you and is not sent anywhere else.
+rq sends an HTTP request only when you run one, and only to the address that request names, plus any address that server redirects it to, since rq follows redirects. What it sends is what your `.rq` files, environments, secrets and auth configuration define: the URL, headers, body and credentials. The response comes back to you and is not sent anywhere else.
 
 Some auth configurations make rq contact the identity provider you configured, to obtain a token: OAuth2 token and authorization endpoints, and the browser sign-in page of an interactive flow.
 

@@ -112,6 +112,7 @@ jobs:
           $unexpected = $warnings | Where-Object { $_ -notmatch 'schema header URL does not match' }
           if ($unexpected) { throw "winget validate reported warnings" }
           Write-Host "::notice::Only schema header warnings: this WinGet client predates the manifest schema"
+          exit 0
 
       - name: Install and test manifests
         shell: pwsh

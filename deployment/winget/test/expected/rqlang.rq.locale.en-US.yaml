@@ -1,10 +1,11 @@
-# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.10.0.schema.json
+# yaml-language-server: $schema=https://aka.ms/winget-manifest.defaultLocale.1.28.0.schema.json
 PackageIdentifier: rqlang.rq
 PackageVersion: 1.2.3
 PackageLocale: en-US
 Publisher: rqlang
 PublisherUrl: https://github.com/rqlang
 PublisherSupportUrl: https://github.com/rqlang/rq/issues
+PrivacyUrl: https://www.rqlang.com/privacy
 PackageName: rq
 PackageUrl: https://github.com/rqlang/rq
 License: Apache-2.0
@@ -19,4 +20,4 @@ Tags:
 - rest
 ReleaseNotesUrl: https://github.com/rqlang/rq/releases/tag/1.2.3
 ManifestType: defaultLocale
-ManifestVersion: 1.10.0
+ManifestVersion: 1.28.0

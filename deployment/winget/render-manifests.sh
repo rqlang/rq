@@ -12,7 +12,7 @@ VERSION="${TAG#v}"
 SUMS_FILE="$2"
 OUTPUT_DIR="$3"
 PACKAGE_IDENTIFIER="rqlang.rq"
-MANIFEST_VERSION="1.10.0"
+MANIFEST_VERSION="1.28.0"
 BASE_URL="https://github.com/rqlang/rq/releases/download/${TAG}"
 
 [[ "${VERSION}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { printf 'Invalid version: %s\n' "${VERSION}" >&2; exit 1; }
@@ -60,6 +60,7 @@ PackageLocale: en-US
 Publisher: rqlang
 PublisherUrl: https://github.com/rqlang
 PublisherSupportUrl: https://github.com/rqlang/rq/issues
+PrivacyUrl: https://www.rqlang.com/privacy
 PackageName: rq
 PackageUrl: https://github.com/rqlang/rq
 License: Apache-2.0

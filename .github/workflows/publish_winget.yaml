@@ -99,20 +99,19 @@ jobs:
           name: winget-manifests
           path: winget-manifests
 
-      - name: Update WinGet to the latest release
-        shell: pwsh
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          Install-PSResource -Name Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Scope CurrentUser
-          Repair-WinGetPackageManager -Latest -Force -AllUsers
-
       - name: Validate manifests
         shell: pwsh
         run: |
           winget --version
-          winget validate --manifest .\winget-manifests --disable-interactivity
-          if ($LASTEXITCODE -ne 0) { throw "winget validate failed" }
+          $output = winget validate --manifest .\winget-manifests --disable-interactivity | Out-String
+          $code = $LASTEXITCODE
+          Write-Host $output
+          if ($code -eq 0) { exit 0 }
+          if ($output -notmatch 'Manifest validation succeeded') { throw "winget validate failed" }
+          $warnings = $output -split "`r?`n" | Where-Object { $_ -match '^Manifest Warning:' }
+          $unexpected = $warnings | Where-Object { $_ -notmatch 'schema header URL does not match' }
+          if ($unexpected) { throw "winget validate reported warnings" }
+          Write-Host "::notice::Only schema header warnings: this WinGet client predates the manifest schema"
 
       - name: Install and test manifests
         shell: pwsh

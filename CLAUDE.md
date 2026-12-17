@@ -269,6 +269,11 @@ Add directly to `request_run.rs` using `Command::new(env!("CARGO_BIN_EXE_rq"))`.
 
 ---
 
+## Git branches
+
+- Every issue is worked on its own branch, linked to the issue: `gh issue develop <n> --name features/<n> --base main --checkout`
+- Name: `features/<issue-number>` with nothing after the number, e.g. `features/307`
+
 ## Git commits
 
 - Subject line only, imperative, sentence case, no trailing period: `Type check endpoint parameters and header values`

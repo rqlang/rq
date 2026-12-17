@@ -104,8 +104,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
         run: |
-          Install-PackageProvider -Name NuGet -Force -Scope CurrentUser | Out-Null
-          Install-Module Microsoft.WinGet.Client -Force -Scope CurrentUser -Repository PSGallery
+          Install-PSResource -Name Microsoft.WinGet.Client -Repository PSGallery -TrustRepository -Scope CurrentUser
           Repair-WinGetPackageManager -Latest -Force -AllUsers
 
       - name: Validate manifests

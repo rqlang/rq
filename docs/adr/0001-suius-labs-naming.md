@@ -35,8 +35,13 @@ The brand moves at the **organization level**. **Product identifiers stay.**
 | Claude plugin marketplace repository | `rqlang/claude-plugin` | `suius-labs/claude-plugin` |
 | Website footer and `README.md` | — | "by Suius Labs" |
 | Package author metadata (`Cargo.toml` `authors`, `package.json` `author`) | not set | Suius Labs |
+| Claude plugin `author.name` (`plugin.json`) and marketplace `owner.name` (`marketplace.json`) | `rqlang` | Suius Labs |
 
 The owner segment of install commands follows the repository (`brew install suius-labs/tap/rqlang`, `/plugin install rqlang --marketplace suius-labs/claude-plugin`); the product name in them does not change. GitHub redirects keep the old commands working after the transfer.
+
+The Homebrew tap moves with a `tap_migrations.json` that points `rqlang` at `suius-labs/tap`, so a user who already tapped `rqlang/tap` is migrated instead of ending up with two taps that both provide `rqlang`.
+
+Build provenance attestations record the repository that built each asset. Releases built before the transfer verify with `gh attestation verify <asset> --repo rqlang/rq`, releases built after it with `--repo suius-labs/rq`. The verify commands in `docs/INSTALLATION.md` and `.github/workflows/README.md` move to `suius-labs/rq` and say which releases still need `rqlang/rq`.
 
 ### Stays as it is
 
@@ -49,6 +54,7 @@ The owner segment of install commands follows the repository (`brew install suiu
 | Homebrew formula | `rqlang` |
 | Scoop manifest | `rqlang` |
 | Claude Code plugin | `rqlang` |
+| Claude plugin marketplace name | `rqlang` (part of the installed id `rqlang@rqlang`) |
 | Domain | `rqlang.com` |
 | Binary, crates and language | `rq`, `rq-lib`, `rq-wasm`, rqlang, `.rq` |
 
@@ -59,7 +65,8 @@ The owner segment of install commands follows the repository (`brew install suiu
 
 ## Consequences
 
-- Existing users keep receiving updates through every channel without reinstalling.
+- Existing users keep receiving updates through every channel without reinstalling, provided the publishing credentials bound to the `rqlang` owner move first: the npm trusted publisher on `@rqlang/mcp` points at `suius-labs/rq` (#313), and the tap, bucket and plugin tokens are issued again for the `suius-labs` owner (#312).
+- `rqlang.com` keeps serving the site only if the domain is verified in `suius-labs` and the GitHub Pages custom domain is confirmed after the transfer (#317).
 - Marketplace installs, ratings and reviews, and npm download history, are kept.
 - The product keeps an `rqlang` identity next to the Suius Labs brand; the brand appears as the publisher, not in the identifiers.
 - The `rqlang` organization must stay in place (archived, not deleted) and its names must never be reused, or GitHub redirects to the transferred repositories break.

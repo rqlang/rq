@@ -21,4 +21,5 @@ exclude:
   - README.md
   - docs/LOCAL_DEVELOPMENT.md
   - docs/RQLANG_IDIOMS.md
+  - docs/adr/
   - CLAUDE.md
